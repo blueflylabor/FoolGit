@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 from .presets import DEFAULT_ACTIVE_IDS, ALL_PRESET_IDS
-from .i18n import set_language, get_language, DEFAULT_LANG
+from .i18n import set_language, DEFAULT_LANG
 
 
 def get_default_config_path() -> Path:

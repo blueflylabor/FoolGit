@@ -3,7 +3,7 @@ FoolGit 国际化 (i18n) 模块
 严格分离语言：英文模式下 100% 纯英文，中文模式下 100% 纯中文，严禁中英文混杂。
 """
 
-from typing import Dict, Any
+from typing import Dict
 
 DEFAULT_LANG = "en"
 
@@ -398,7 +398,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "gitignore_title": ".gitignore Quick Editor:",
         "gitignore_current_label": "Current .gitignore contents:",
         "gitignore_empty_file": "(empty — no .gitignore file found)",
-        "gitignore_add_prompt": "Enter pattern to add (e.g. *.log, node_modules/, .env): ",
         "gitignore_added": "Added [{pattern}] to .gitignore",
         "gitignore_already_exists": "Pattern [{pattern}] already exists in .gitignore",
         "gitignore_empty_pattern": "Pattern cannot be empty.",
@@ -485,9 +484,35 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         # Sprint C: GUI dark confirm dialog
         "gui_dark_confirm_yes": "Confirm",
         "gui_dark_confirm_no": "Cancel",
+        "gui_dark_info_ok": "OK",
+        "gui_reflog_btn": "Emergency Recovery (Find Lost Commits)",
+        "gui_reflog_hint": "Select a past state to safely rescue into a new branch (your current desk stays untouched):",
+        "gui_reflog_recover_btn": "Create Recovery Branch",
 
         # Sprint C: sync exclude prompt
         "sync_exclude_prompt": "Exclude any file from this commit? Enter path or leave blank: ",
+
+        # Sprint D: Smart .gitignore templates
+        "gitignore_tpl_title": "Quick Templates (1-Click Add):",
+        "gitignore_tpl_added": "Added {count} rules from [{name}] template to .gitignore.",
+        "gitignore_tpl_already": "All rules from [{name}] template are already in .gitignore.",
+        "gitignore_tpl_unknown": "Unknown template: {name}",
+        "gitignore_cli_tpl_prompt": "Enter template [1-4], or type a custom pattern (b to return): ",
+
+        # Sprint E: Doctor & one-shot sync risk guard
+        "doctor_id_ok": "Git identity: {name} <{email}>",
+        "doctor_id_missing": "Git identity not set (run 'foolgit' to set name & email).",
+        "doctor_branch_ok": "Branch healthy: {branch}",
+        "doctor_gitignore_ok": ".gitignore file present.",
+        "doctor_gitignore_missing": "No .gitignore found — consider adding a template via 'foolgit'.",
+        "doctor_risks_ok": "No large or sensitive files detected.",
+        "sync_cli_risk_abort": "Sync paused for safety. Run 'foolgit' interactive mode to review/ignore, or pass --force.",
+
+        # Sprint F: GUI Doctor & CLI Clone
+        "doctor_btn": "Run Repo Health Check (Doctor)",
+        "clone_missing_url": "Please provide a repository URL (e.g. foolgit clone https://github.com/user/repo).",
+        "clone_ok": "Cloned successfully: {url}",
+        "clone_fail": "Clone failed: {error}",
     },
 
     # ─────────────────────────────────────────────────────────────
@@ -880,7 +905,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "gitignore_title": ".gitignore 快速编辑:",
         "gitignore_current_label": "当前 .gitignore 文件内容:",
         "gitignore_empty_file": "(空文件 — 未找到 .gitignore)",
-        "gitignore_add_prompt": "请输入要添加的规则 (如 *.log、node_modules/、.env): ",
         "gitignore_added": "已将 [{pattern}] 添加到 .gitignore",
         "gitignore_already_exists": "规则 [{pattern}] 已存在于 .gitignore 中",
         "gitignore_empty_pattern": "规则不能为空。",
@@ -967,9 +991,35 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         # Sprint C: GUI dark confirm dialog
         "gui_dark_confirm_yes": "确定",
         "gui_dark_confirm_no": "取消",
+        "gui_dark_info_ok": "知道了",
+        "gui_reflog_btn": "紧急找回（丢失快照保险箱）",
+        "gui_reflog_hint": "选择一个历史操作节点，安全拉出到新平行宇宙分支（当前桌面文件不受影响）：",
+        "gui_reflog_recover_btn": "拉出找回分支",
 
         # Sprint C: sync exclude prompt
         "sync_exclude_prompt": "是否本次排除某个文件不提交？输入路径或直接回车: ",
+
+        # Sprint D: Smart .gitignore templates
+        "gitignore_tpl_title": "快捷模板（一键追加常用屏蔽规则）：",
+        "gitignore_tpl_added": "已从 [{name}] 模板向 .gitignore 追加 {count} 条规则。",
+        "gitignore_tpl_already": "[{name}] 模板中的所有规则已存在于 .gitignore，无需重复添加。",
+        "gitignore_tpl_unknown": "未知模板：{name}",
+        "gitignore_cli_tpl_prompt": "输入模板序号 [1-4]，或直接输入自定义文件名/规则 (b 返回): ",
+
+        # Sprint E: Doctor & one-shot sync risk guard
+        "doctor_id_ok": "Git 署名已配置：{name} <{email}>",
+        "doctor_id_missing": "尚未配置 Git 署名（运行 foolgit 可一键引导设置）。",
+        "doctor_branch_ok": "当前分支正常：{branch}",
+        "doctor_gitignore_ok": "已存在 .gitignore 屏蔽规则文件。",
+        "doctor_gitignore_missing": "未找到 .gitignore，建议运行 foolgit 一键添加常用模板。",
+        "doctor_risks_ok": "未发现超大文件或敏感密钥文件。",
+        "sync_cli_risk_abort": "已暂停同步以保护您的文件。请运行 foolgit 交互模式处理，或加 --force 强制继续。",
+
+        # Sprint F: GUI Doctor & CLI Clone
+        "doctor_btn": "运行仓库健康体检 (Doctor)",
+        "clone_missing_url": "请提供要克隆的仓库地址（例如 foolgit clone https://github.com/user/repo）。",
+        "clone_ok": "克隆成功：{url}",
+        "clone_fail": "克隆失败：{error}",
     }
 }
 

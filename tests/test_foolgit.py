@@ -236,10 +236,6 @@ class TestCliEntry(unittest.TestCase):
         self.assertEqual(res_s.returncode, 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestSprintC(unittest.TestCase):
     """Sprint C 新功能回归测试"""
 
@@ -350,10 +346,136 @@ class TestSprintC(unittest.TestCase):
             "reflog_branch_prompt", "reflog_recover_ok",
             "recover_bad_args", "reflog_empty",
             "gui_dark_confirm_yes", "gui_dark_confirm_no",
+            "gui_dark_info_ok", "gui_reflog_btn",
+            "gui_reflog_hint", "gui_reflog_recover_btn",
         ]
         for key in new_keys:
             self.assertIn(key, TRANSLATIONS["en"], f"Missing EN key: {key}")
             self.assertIn(key, TRANSLATIONS["zh"], f"Missing ZH key: {key}")
+
+    def test_one_click_sync_exclude_paths_unborn_head(self):
+        """首次提交（无 HEAD）时 exclude_paths 也能正常排除文件"""
+        fresh_dir = self.root / "fresh_unborn"
+        fresh_dir.mkdir(parents=True, exist_ok=True)
+        run_git(["init"], cwd=str(fresh_dir))
+        run_git(["config", "user.name", "FoolGit Test"], cwd=str(fresh_dir))
+        run_git(["config", "user.email", "test@foolgit.local"], cwd=str(fresh_dir))
+        (fresh_dir / "main.py").write_text("print('hi')\n", encoding="utf-8")
+        (fresh_dir / "scratch.txt").write_text("temp\n", encoding="utf-8")
+        fresh_engine = GitEngine(str(fresh_dir))
+        ok, logs = fresh_engine.one_click_sync(custom_msg="init", exclude_paths=["scratch.txt"])
+        self.assertTrue(ok, "\n".join(logs))
+        info = fresh_engine.get_info()
+        self.assertIn("scratch.txt", info["untracked"])
+
+    def test_diagnose_terminal_prompts_disabled(self):
+        """diagnose_remote_error 能识别 GIT_TERMINAL_PROMPT=0 的禁用提示"""
+        diag = self.engine.diagnose_remote_error("fatal: terminal prompts disabled")
+        self.assertIsNotNone(diag)
+        self.assertEqual(diag, t("diag_https_token"))
+
+    def test_apply_gitignore_template_idempotent(self):
+        """apply_gitignore_template 能幂等追加模板规则且不重复写入"""
+        ok1, msg1 = self.engine.apply_gitignore_template("python")
+        self.assertTrue(ok1, msg1)
+        content1 = self.engine.get_gitignore_content()
+        self.assertIn("__pycache__/", content1)
+        self.assertIn(".venv/", content1)
+
+        # 第二次调用应提示已存在且不重复追加
+        ok2, msg2 = self.engine.apply_gitignore_template("python")
+        self.assertTrue(ok2)
+        self.assertEqual(msg2, t("gitignore_tpl_already", name="python"))
+        self.assertEqual(self.engine.get_gitignore_content(), content1)
+
+        # 未知模板应返回 False
+        ok_bad, _ = self.engine.apply_gitignore_template("nonexistent")
+        self.assertFalse(ok_bad)
+
+    def test_format_risk_lines_and_sprint_d_i18n(self):
+        """format_risk_lines 统一格式化风险提示，Sprint D i18n key 对等"""
+        lines = GitEngine.format_risk_lines({
+            "detached_head": True,
+            "sensitive_files": [".env"],
+            "large_files": [("model.bin", 25.4)],
+            "has_risk": True,
+        })
+        self.assertEqual(len(lines), 3)
+        self.assertIn(".env", lines[1])
+        self.assertIn("model.bin (25.4MB)", lines[2])
+
+        for key in (
+            "gitignore_tpl_title", "gitignore_tpl_added",
+            "gitignore_tpl_already", "gitignore_tpl_unknown",
+            "gitignore_cli_tpl_prompt",
+            "doctor_id_ok", "doctor_id_missing", "doctor_branch_ok",
+            "doctor_gitignore_ok", "doctor_gitignore_missing",
+            "doctor_risks_ok", "sync_cli_risk_abort",
+            "doctor_btn", "clone_missing_url", "clone_ok", "clone_fail",
+        ):
+            self.assertIn(key, TRANSLATIONS["en"])
+            self.assertIn(key, TRANSLATIONS["zh"])
+
+    def test_run_doctor_and_cli_doctor_offline(self):
+        """run_doctor 与 foolgit doctor --offline 能准确报告仓库健康状态"""
+        checks = self.engine.run_doctor(check_remote=False)
+        statuses = [c["status"] for c in checks]
+        self.assertNotIn("fail", statuses)
+        # 无 .gitignore 时应有 warn
+        self.assertIn("warn", statuses)
+
+        # 添加 .gitignore 后 warn 消失
+        self.engine.apply_gitignore_template("macos")
+        checks_after = self.engine.run_doctor(check_remote=False)
+        self.assertTrue(all(c["status"] == "ok" for c in checks_after))
+
+        # CLI one-shot doctor --offline
+        import os
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+        res = subprocess.run(
+            [sys.executable, "-m", "foolgit_pkg.cli_entry", "doctor", "--offline"],
+            cwd=str(self.repo),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_cli_sync_risk_guard_blocks_sensitive_file(self):
+        """foolgit sync 遇到 .env 等敏感文件时默认拦截，传 --force 可放行"""
+        import os
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+        (self.repo / ".env").write_text("SECRET=123\n", encoding="utf-8")
+        res_blocked = subprocess.run(
+            [sys.executable, "-m", "foolgit_pkg.cli_entry", "sync", "test"],
+            cwd=str(self.repo),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(res_blocked.returncode, 0)
+        self.assertIn(".env", res_blocked.stdout)
+
+        res_forced = subprocess.run(
+            [sys.executable, "-m", "foolgit_pkg.cli_entry", "sync", "--force", "force", "msg"],
+            cwd=str(self.repo),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res_forced.returncode, 0, res_forced.stdout + res_forced.stderr)
+
+    def test_clone_repo_local_and_missing_url(self):
+        """clone_repo 能本地安全克隆仓库，空 URL 返回清晰提示"""
+        from foolgit_pkg.core import clone_repo
+        ok_empty, msg_empty = clone_repo("  ")
+        self.assertFalse(ok_empty)
+        self.assertEqual(msg_empty, t("clone_missing_url"))
+
+        bare_dst = self.root / "cloned_work"
+        ok_clone, msg_clone = clone_repo(str(self.repo), str(bare_dst), cwd=str(self.root))
+        self.assertTrue(ok_clone, msg_clone)
+        self.assertTrue((bare_dst / ".git").exists())
 
 
 if __name__ == "__main__":

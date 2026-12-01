@@ -9,22 +9,22 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel,
-    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
+    QListWidget, QListWidgetItem, QPushButton, QScrollArea,
     QTextEdit, QLineEdit, QVBoxLayout, QWidget
 )
 
 from ..core import GitEngine, scan_multi_repos
 from ..i18n import t
 from ..presets import ALL_PRESET_IDS, get_preset_info
-from .theme import create_dark_dialog, render_diff_html
+from .theme import alert_dark_dialog, confirm_dark_dialog, create_dark_dialog, render_diff_html
 
 
 class DialogsMixin:
     """FoolGit 主窗口所有业务弹窗 Mixin"""
 
     def _action_undo_dialog(self):
-        """后悔药弹窗（擦掉修改、拆掉快照、按文件擦除、快照改名）"""
-        dialog = create_dark_dialog(self, t("undo_title").replace(":", ""), 460, 460)
+        """后悔药弹窗（擦掉修改、拆掉快照、按文件擦除、快照改名、紧急找回）"""
+        dialog = create_dark_dialog(self, t("undo_title").replace(":", ""), 480, 510)
         d_layout = QVBoxLayout(dialog)
         d_layout.setContentsMargins(20, 18, 20, 18)
         d_layout.setSpacing(10)
@@ -81,12 +81,17 @@ class DialogsMixin:
         btn_discard_file.setEnabled(len(discardable) > 0)
         d_layout.addWidget(btn_discard_file)
 
+        btn_reflog = QPushButton("🚑  " + t("gui_reflog_btn"))
+        btn_reflog.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_reflog.setStyleSheet(
+            "QPushButton { background-color: #1F2937; color: #38BDF8; border: 1px solid #334155; "
+            "border-radius: 8px; padding: 8px 12px; font-size: 12px; }"
+            "QPushButton:hover { background-color: #263449; }"
+        )
+        d_layout.addWidget(btn_reflog)
+
         def do_all():
-            reply = QMessageBox.question(
-                dialog, "FoolGit", t("discard_all_confirm"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-            )
-            if reply == QMessageBox.StandardButton.Yes:
+            if confirm_dark_dialog(dialog, "FoolGit", t("discard_all_confirm")):
                 dialog.accept()
                 _, msg = self.engine.undo_action("discard_all")
                 self.log(f"> {msg}")
@@ -105,11 +110,7 @@ class DialogsMixin:
             target_path = curr.data(Qt.ItemDataRole.UserRole)
             if not target_path:
                 return
-            reply = QMessageBox.question(
-                dialog, "FoolGit", t("discard_file_confirm", target=target_path),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-            )
-            if reply == QMessageBox.StandardButton.Yes:
+            if confirm_dark_dialog(dialog, "FoolGit", t("discard_file_confirm", target=target_path)):
                 dialog.accept()
                 _, msg = self.engine.undo_action("discard_file", target=target_path)
                 self.log(f"> {msg}")
@@ -125,11 +126,82 @@ class DialogsMixin:
                 self.log(f"> {msg}")
                 self.refresh_status()
 
+        def do_reflog():
+            self._open_reflog_rescue_dialog(dialog)
+
         btn_all.clicked.connect(do_all)
         btn_uncommit.clicked.connect(do_uncommit)
         btn_amend.clicked.connect(do_amend)
         btn_discard_file.clicked.connect(do_discard_file)
+        btn_reflog.clicked.connect(do_reflog)
         dialog.exec()
+
+    def _open_reflog_rescue_dialog(self, parent_dialog):
+        """Reflog 紧急找回保险箱弹窗：从历史操作节点安全拉出新分支"""
+        points = self.engine.list_recovery_points(8)
+        if not points:
+            alert_dark_dialog(parent_dialog, t("reflog_title").rstrip(":"), t("reflog_empty"))
+            return
+
+        dlg = create_dark_dialog(parent_dialog, t("reflog_title").rstrip(":"), 560, 420, fixed=False)
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+
+        lbl_title = QLabel("🚑  " + t("reflog_title").rstrip(":"))
+        lbl_title.setFont(QFont("Helvetica", 13, QFont.Weight.Bold))
+        lbl_title.setStyleSheet("color: #38BDF8;")
+        layout.addWidget(lbl_title)
+
+        lbl_hint = QLabel(t("gui_reflog_hint"))
+        lbl_hint.setWordWrap(True)
+        lbl_hint.setProperty("class", "Muted")
+        layout.addWidget(lbl_hint)
+
+        pt_list = QListWidget()
+        for pt in points:
+            item = QListWidgetItem(f"[{pt['hash']}]  {pt['action']}  ({pt['when']})")
+            item.setData(Qt.ItemDataRole.UserRole, pt["hash"])
+            pt_list.addItem(item)
+        pt_list.setCurrentRow(0)
+        layout.addWidget(pt_list, stretch=1)
+
+        row = QHBoxLayout()
+        txt_branch = QLineEdit(f"rescue-{points[0]['hash']}")
+        txt_branch.setPlaceholderText(t("reflog_branch_prompt").rstrip(": "))
+        btn_recover = QPushButton("🌿  " + t("gui_reflog_recover_btn"))
+        btn_recover.setObjectName("SyncButton")
+        btn_recover.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.addWidget(txt_branch, stretch=1)
+        row.addWidget(btn_recover)
+        layout.addLayout(row)
+
+        def on_select():
+            curr = pt_list.currentItem()
+            if curr:
+                h = curr.data(Qt.ItemDataRole.UserRole)
+                txt_branch.setText(f"rescue-{h}")
+
+        def do_recover():
+            curr = pt_list.currentItem()
+            if not curr:
+                return
+            h = curr.data(Qt.ItemDataRole.UserRole)
+            bname = txt_branch.text().strip()
+            if not bname:
+                return
+            ok, msg = self.engine.recover_from_reflog(h, bname)
+            self.log(f"> {msg}")
+            if ok:
+                self.refresh_status()
+                dlg.accept()
+                parent_dialog.accept()
+            else:
+                alert_dark_dialog(dlg, "FoolGit", msg, is_error=True)
+
+        pt_list.itemSelectionChanged.connect(on_select)
+        btn_recover.clicked.connect(do_recover)
+        dlg.exec()
 
     def _action_stash_dialog(self):
         """临时储物柜弹窗（锁存、取出、列表、偷看内容、恢复与删除）"""
@@ -311,11 +383,10 @@ class DialogsMixin:
             if not curr:
                 return
             b_name = curr.data(Qt.ItemDataRole.UserRole)
-            reply = QMessageBox.question(
-                dialog, "FoolGit", t("branch_delete_confirm", branch=b_name),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            force_del = confirm_dark_dialog(
+                dialog, "FoolGit", t("branch_delete_confirm", branch=b_name)
             )
-            _, msg = self.engine.delete_branch(b_name, force=(reply == QMessageBox.StandardButton.Yes))
+            _, msg = self.engine.delete_branch(b_name, force=force_del)
             self.log(f"> {msg}")
             self.refresh_status()
             refresh_branches()
@@ -360,6 +431,29 @@ class DialogsMixin:
         def refresh_content():
             content = self.engine.get_gitignore_content()
             txt_content.setPlainText(content if content else t("gitignore_empty_file"))
+
+        lbl_tpl = QLabel(t("gitignore_tpl_title"))
+        lbl_tpl.setProperty("class", "Muted")
+        d_layout.addWidget(lbl_tpl)
+
+        tpl_row = QHBoxLayout()
+        tpl_row.setSpacing(6)
+        for tpl_id, tpl_label in [("python", "+ Python"), ("node", "+ Node.js"), ("macos", "+ macOS/IDE"), ("secrets", "+ .env / Keys")]:
+            chip = QPushButton(tpl_label)
+            chip.setObjectName("ChipButton")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+
+            def make_tpl_handler(tid: str):
+                def _apply():
+                    _, msg = self.engine.apply_gitignore_template(tid)
+                    self.log(f"> {msg}")
+                    refresh_content()
+                    self.refresh_status()
+                return _apply
+
+            chip.clicked.connect(make_tpl_handler(tpl_id))
+            tpl_row.addWidget(chip)
+        d_layout.addLayout(tpl_row)
 
         add_row = QHBoxLayout()
         txt_pattern = QLineEdit()
@@ -581,11 +675,10 @@ class DialogsMixin:
             tname = curr.text().replace("🏷️", "").strip()
             if not tname or tname == t("tag_none_found"):
                 return
-            remote_yn = QMessageBox.question(
-                dialog, "FoolGit", t("tag_delete_remote_confirm"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            remote_del = confirm_dark_dialog(
+                dialog, "FoolGit", t("tag_delete_remote_confirm")
             )
-            _, res_msg = self.engine.delete_tag(tname, remote=(remote_yn == QMessageBox.StandardButton.Yes))
+            _, res_msg = self.engine.delete_tag(tname, remote=remote_del)
             self.log(f"> {res_msg}")
             reload_tags()
 
@@ -823,12 +916,10 @@ class DialogsMixin:
             h = _selected_hash()
             if not h:
                 return
-            reply = QMessageBox.question(
+            if confirm_dark_dialog(
                 dialog, t("gui_history_viewer"),
                 t("time_machine_revert_confirm", commit=h),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if reply == QMessageBox.StandardButton.Yes:
+            ):
                 ok, msg = self.engine.revert_commit(h)
                 self.log(f"> {msg}")
                 self.refresh_status()
@@ -955,7 +1046,7 @@ class DialogsMixin:
         def do_rm_cmd():
             cmds = self.config_mgr.get_custom_commands()
             if not cmds:
-                QMessageBox.information(dialog, t("settings_title"), t("remove_custom_empty"))
+                alert_dark_dialog(dialog, t("settings_title"), t("remove_custom_empty"))
                 return
             labels = [f"{c['name']} ({c['cmd']})" for c in cmds]
             chosen_label, ok_sel = QInputDialog.getItem(
@@ -970,13 +1061,27 @@ class DialogsMixin:
         btn_rm_cmd.clicked.connect(do_rm_cmd)
         d_layout.addWidget(btn_rm_cmd)
 
+        btn_doctor = QPushButton("🩺  " + t("doctor_btn"))
+        btn_doctor.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        def do_doctor():
+            checks = self.engine.run_doctor(check_remote=True)
+            icons = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
+            report_lines = [f"{icons.get(c['status'], '•')}  {c['label']}" for c in checks]
+            for line in report_lines:
+                self.log(f"> {line}")
+            has_fail = any(c["status"] == "fail" for c in checks)
+            alert_dark_dialog(dialog, t("doctor_btn"), "\n".join(report_lines), is_error=has_fail)
+
+        btn_doctor.clicked.connect(do_doctor)
+        d_layout.addWidget(btn_doctor)
+
         btn_reset = QPushButton(t("settings_opt_reset"))
         btn_reset.setStyleSheet("color: #EF4444; border-color: #4D2529;")
         btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
 
         def do_reset():
-            reply = QMessageBox.question(dialog, "FoolGit", t("reset_confirm"))
-            if reply == QMessageBox.StandardButton.Yes:
+            if confirm_dark_dialog(dialog, "FoolGit", t("reset_confirm")):
                 self.config_mgr.reset_to_defaults()
                 dialog.accept()
                 self._render_quick_actions()

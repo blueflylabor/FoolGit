@@ -3,7 +3,6 @@ FoolGit 终端交互 UI (CLI)
 纯净多语言支持：英文模式 100% 英文，中文模式 100% 中文，杜绝中英文混杂。
 """
 
-import os
 import sys
 import webbrowser
 from pathlib import Path
@@ -269,13 +268,9 @@ class FoolGitCLI:
         if risks["has_risk"]:
             print()
             print(c(f"⚠️  {t('risk_warning_title')}", BOLD + YELLOW))
-            if risks["detached_head"]:
-                print(f"  • {c(t('risk_detached_head'), RED)}")
-            if risks["sensitive_files"]:
-                print(f"  • {c(t('risk_sensitive_files'), YELLOW)} {', '.join(risks['sensitive_files'])}")
-            if risks["large_files"]:
-                lf_str = ", ".join(f"{name} ({mb}MB)" for name, mb in risks["large_files"])
-                print(f"  • {c(t('risk_large_files'), YELLOW)} {lf_str}")
+            for line in GitEngine.format_risk_lines(risks):
+                color = RED if risks["detached_head"] and line.endswith(t("risk_detached_head")) else YELLOW
+                print(f"  {c(line, color)}")
 
             if risks["sensitive_files"] and not risks["detached_head"]:
                 ans = input(f"\n{BOLD}{t('risk_ignore_continue_prompt')}{RESET}").strip().lower()
@@ -839,10 +834,16 @@ class FoolGitCLI:
             else:
                 print(c(t("gitignore_empty_file"), YELLOW))
             print()
-            pattern = input(f"{BOLD}{t('gitignore_add_prompt')}{RESET}").strip()
+            print(c(t("gitignore_tpl_title"), BOLD))
+            print(f"  {c('[1]', CYAN)} Python   {c('[2]', CYAN)} Node.js   {c('[3]', CYAN)} macOS/IDE   {c('[4]', CYAN)} Secrets (.env)")
+            pattern = input(f"{BOLD}{t('gitignore_cli_tpl_prompt')}{RESET}").strip()
             if not pattern or pattern.lower() == "b":
                 break
-            ok, msg = engine.append_to_gitignore(pattern)
+            tpl_map = {"1": "python", "2": "node", "3": "macos", "4": "secrets"}
+            if pattern in tpl_map:
+                ok, msg = engine.apply_gitignore_template(tpl_map[pattern])
+            else:
+                ok, msg = engine.append_to_gitignore(pattern)
             print(c(msg, GREEN if ok else RED))
         prompt_press_enter()
 

@@ -28,6 +28,10 @@ python -m PyInstaller ^
     --onefile ^
     --clean ^
     --noconfirm ^
+    --exclude-module PyQt6 ^
+    --exclude-module PyQt5 ^
+    --exclude-module PySide6 ^
+    --exclude-module tkinter ^
     --add-data "foolgit_pkg;foolgit_pkg" ^
     foolgit
 
@@ -38,6 +42,7 @@ python -m PyInstaller ^
     --onefile ^
     --clean ^
     --noconfirm ^
+    --collect-submodules foolgit_pkg.gui ^
     --add-data "foolgit_pkg;foolgit_pkg" ^
     foolgit-gui
 

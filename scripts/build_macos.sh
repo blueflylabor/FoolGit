@@ -67,6 +67,7 @@ ${PY_BIN} -m PyInstaller \
     --clean \
     --noconfirm \
     --osx-bundle-identifier "com.foolgit.app" \
+    --collect-submodules foolgit_pkg.gui \
     --add-data "foolgit_pkg:foolgit_pkg" \
     foolgit-gui
 

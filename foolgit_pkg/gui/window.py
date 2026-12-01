@@ -19,7 +19,7 @@ from ..config import ConfigManager
 from ..core import GitEngine, is_git_repo, parse_custom_git_args, run_git
 from ..i18n import get_language, t
 from .dialogs import DialogsMixin
-from .theme import DARK_QSS, create_app_icon
+from .theme import DARK_QSS, alert_dark_dialog, confirm_dark_dialog, create_app_icon
 
 
 class GitTaskThread(QThread):
@@ -490,7 +490,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         """在默认浏览器中打开远程仓库网页"""
         web_url = self.engine.get_remote_web_url()
         if not web_url:
-            QMessageBox.information(self, "FoolGit", t("gui_no_web_remote"))
+            alert_dark_dialog(self, "FoolGit", t("gui_no_web_remote"))
             return
         webbrowser.open(web_url)
         self.log(f"> 🌐 {web_url}")
@@ -551,14 +551,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
         risks = self.engine.check_sync_risks()
         if risks["has_risk"]:
-            lines = [t("risk_warning_title"), ""]
-            if risks["detached_head"]:
-                lines.append("• " + t("risk_detached_head"))
-            if risks["sensitive_files"]:
-                lines.append("• " + t("risk_sensitive_files") + " " + ", ".join(risks["sensitive_files"]))
-            if risks["large_files"]:
-                lf_str = ", ".join(f"{name} ({mb}MB)" for name, mb in risks["large_files"])
-                lines.append("• " + t("risk_large_files") + " " + lf_str)
+            lines = [t("risk_warning_title"), ""] + GitEngine.format_risk_lines(risks)
             msg_box = QMessageBox(self)
             msg_box.setIcon(QMessageBox.Icon.Warning)
             msg_box.setWindowTitle(t("gui_risk_confirm_title"))
@@ -602,12 +595,11 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             if not ok:
                 last_text = self.txt_console.toPlainText().splitlines()[-1] if self.txt_console.toPlainText() else ""
                 if self.engine.is_pull_blocked_by_local_changes(last_text):
-                    reply = QMessageBox.question(
+                    if confirm_dark_dialog(
                         self, "FoolGit",
                         t("pull_blocked_local") + "\n\n" + t("pull_auto_locker_prompt"),
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    )
-                    if reply == QMessageBox.StandardButton.Yes:
+                        danger=False,
+                    ):
                         self._run_in_background(self.engine.auto_locker_pull)
 
         self._run_in_background(job, on_pull_done)
@@ -666,16 +658,12 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
     def _handle_non_git_repo(self):
         """非 Git 目录初始化提示"""
-        reply = QMessageBox.question(
-            self, "FoolGit", t("non_git_gui_prompt"),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        if confirm_dark_dialog(self, "FoolGit", t("non_git_gui_prompt"), danger=False):
             res = run_git(["init"], cwd=self.target_dir)
             if res.success:
-                QMessageBox.information(self, "FoolGit", t("non_git_init_ok"))
+                alert_dark_dialog(self, "FoolGit", t("non_git_init_ok"))
             else:
-                QMessageBox.critical(self, "FoolGit", t("non_git_init_fail", error=res.stderr))
+                alert_dark_dialog(self, "FoolGit", t("non_git_init_fail", error=res.stderr), is_error=True)
 
 
 def launch_gui(target_dir: str = "."):

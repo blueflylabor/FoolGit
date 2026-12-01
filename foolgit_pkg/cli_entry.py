@@ -20,9 +20,11 @@ def main():
         print("FoolGit - Simple & Foolproof Git Assistant")
         print("Usage: foolgit [path | command] [options]")
         print("Commands:")
-        print("  sync [msg]     One-click pull, add, commit & push")
+        print("  sync [msg]     One-click pull, add, commit & push (-f/--force to bypass risk guard)")
         print("  pull           Safely pull latest remote updates")
         print("  status | s     Show concise repo status & sync preview")
+        print("  doctor         Run 1-second repo health & auth check")
+        print("  clone <url>    Safely clone a remote repo with auth diagnostics")
         print("  log | history  Show recent snapshot timeline")
         print("  web            Open remote repository in browser")
         print("  pr             Open Create Pull Request / Compare page")
@@ -54,8 +56,22 @@ def main():
         gui_mod.launch_gui(target_dir=target_dir)
         sys.exit(0)
 
+    if args and args[0] == "clone":
+        from .config import ConfigManager
+        from .core import clone_repo
+        from .i18n import t
+        ConfigManager()
+        if len(args) < 2:
+            print(t("clone_missing_url"))
+            sys.exit(1)
+        url = args[1]
+        dest = args[2] if len(args) > 2 else None
+        ok, msg = clone_repo(url, dest)
+        print(msg)
+        sys.exit(0 if ok else 1)
+
     # One-shot fast CLI subcommands
-    if args and args[0] in ("sync", "pull", "status", "s", "log", "history", "web", "pr"):
+    if args and args[0] in ("sync", "pull", "status", "s", "doctor", "log", "history", "web", "pr"):
         from .config import ConfigManager
         from .core import GitEngine, is_git_repo
         from .i18n import t
@@ -70,7 +86,16 @@ def main():
             if not has_id:
                 print(f"🪪 {t('identity_missing_desc')}")
                 sys.exit(1)
-            msg = " ".join(args[1:]).strip() or None
+            force_sync = "-f" in args[1:] or "--force" in args[1:]
+            msg_parts = [a for a in args[1:] if a not in ("-f", "--force")]
+            risks = eng.check_sync_risks()
+            if risks["has_risk"] and not force_sync:
+                print(f"⚠️  {t('risk_warning_title')}")
+                for line in GitEngine.format_risk_lines(risks):
+                    print(f"  {line}")
+                print(f"💡 {t('sync_cli_risk_abort')}")
+                sys.exit(1)
+            msg = " ".join(msg_parts).strip() or None
             ok, logs = eng.one_click_sync(msg)
             for l in logs:
                 print(l)
@@ -79,6 +104,16 @@ def main():
                 if pr_url:
                     print(t("pr_available_hint", url=pr_url))
             sys.exit(0 if ok else 1)
+        elif subcmd == "doctor":
+            no_remote = "--offline" in args[1:]
+            checks = eng.run_doctor(check_remote=not no_remote)
+            icons = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
+            has_fail = False
+            for chk in checks:
+                if chk["status"] == "fail":
+                    has_fail = True
+                print(f"{icons.get(chk['status'], '•')} {chk['label']}")
+            sys.exit(1 if has_fail else 0)
         elif subcmd == "pull":
             ok, msg = eng.safe_pull()
             print(msg)

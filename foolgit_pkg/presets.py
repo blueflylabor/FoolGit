@@ -3,7 +3,7 @@ FoolGit 预设功能库与元数据定义
 支持根据当前语言动态渲染名称与描述。
 """
 
-from typing import Dict, Any, List
+from typing import Dict, Any
 from .i18n import t
 
 # 出厂默认启用的核心功能 ID 列表 (仅 6 个日常最高频项)

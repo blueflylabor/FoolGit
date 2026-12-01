@@ -86,6 +86,25 @@ def is_git_repo(path: str = ".") -> bool:
     return get_repo_root(path) is not None
 
 
+def clone_repo(url: str, dest: Optional[str] = None, cwd: str = ".") -> Tuple[bool, str]:
+    """带超时保护与鉴权人话诊断的安全克隆"""
+    url = url.strip()
+    if not url:
+        return False, t("clone_missing_url")
+    args = ["clone", url]
+    if dest and dest.strip():
+        args.append(dest.strip())
+    res = run_git(args, cwd=cwd, timeout=60)
+    if res.success:
+        return True, t("clone_ok", url=url)
+    err_text = res.stderr or res.stdout
+    diag = GitEngine(cwd).diagnose_remote_error(err_text)
+    msg = t("clone_fail", error=err_text)
+    if diag:
+        msg += f"\n💡 {diag}"
+    return False, msg
+
+
 class GitEngine:
     """单一仓库操作管理器"""
 
@@ -318,13 +337,17 @@ class GitEngine:
                 logs.append(f"❌ {t('sync_add_failed', error=add_res.stderr)}")
                 return False, logs
 
-            # Sprint C Task 2: 可选排除文件（reset HEAD -- <path>）
+            # Sprint C Task 2: 可选排除文件（reset HEAD -- <path>，若无 HEAD 则 rm --cached）
             if exclude_paths:
-                for ep in exclude_paths:
-                    ep = ep.strip()
-                    if ep:
-                        run_git(["reset", "HEAD", "--", ep], cwd=self.repo_path)
-                logs.append(f"⚠️ {t('sync_excluded_files', files=', '.join(exclude_paths))}")
+                cleaned_excludes = [ep.strip() for ep in exclude_paths if ep and ep.strip()]
+                if cleaned_excludes:
+                    has_head = run_git(["rev-parse", "--verify", "HEAD"], cwd=self.repo_path).success
+                    for ep in cleaned_excludes:
+                        if has_head:
+                            run_git(["reset", "HEAD", "--", ep], cwd=self.repo_path)
+                        else:
+                            run_git(["rm", "--cached", "-r", "--", ep], cwd=self.repo_path)
+                    logs.append(f"⚠️ {t('sync_excluded_files', files=', '.join(cleaned_excludes))}")
 
             # 4. Commit
             commit_text = custom_msg.strip() if custom_msg and custom_msg.strip() else self.generate_smart_commit_msg()
@@ -567,6 +590,48 @@ class GitEngine:
             "sensitive_files": sensitive_files,
             "has_risk": detached_head or bool(large_files) or bool(sensitive_files),
         }
+
+    @staticmethod
+    def format_risk_lines(risks: Dict[str, Any]) -> List[str]:
+        """将风险体检结果格式化为统一的双语提示行（CLI 与 GUI 共用）"""
+        lines: List[str] = []
+        if risks.get("detached_head"):
+            lines.append("• " + t("risk_detached_head"))
+        if risks.get("sensitive_files"):
+            lines.append("• " + t("risk_sensitive_files") + " " + ", ".join(risks["sensitive_files"]))
+        if risks.get("large_files"):
+            lf_str = ", ".join(f"{name} ({mb}MB)" for name, mb in risks["large_files"])
+            lines.append("• " + t("risk_large_files") + " " + lf_str)
+        return lines
+
+    GITIGNORE_TEMPLATES: Dict[str, List[str]] = {
+        "python": ["__pycache__/", "*.py[cod]", ".venv/", "venv/", ".pytest_cache/", "dist/", "build/", "*.egg-info/"],
+        "node": ["node_modules/", "dist/", "build/", ".next/", "*.log", ".DS_Store"],
+        "macos": [".DS_Store", ".AppleDouble", ".LSOverride", "._*", ".idea/", ".vscode/"],
+        "secrets": [".env", ".env.*", "*.pem", "*.key", "*.p12", "secrets.json"],
+    }
+
+    def apply_gitignore_template(self, template_id: str) -> Tuple[bool, str]:
+        """幂等追加常用 .gitignore 模板规则（自动去重，不重复写入）"""
+        rules = self.GITIGNORE_TEMPLATES.get(template_id)
+        if not rules:
+            return False, t("gitignore_tpl_unknown", name=template_id)
+
+        path = Path(self.repo_path) / ".gitignore"
+        existing = set()
+        content = ""
+        if path.exists():
+            content = path.read_text(encoding="utf-8", errors="replace")
+            existing = {line.strip() for line in content.splitlines() if line.strip()}
+
+        missing = [r for r in rules if r not in existing]
+        if not missing:
+            return True, t("gitignore_tpl_already", name=template_id)
+
+        sep = "\n" if content and not content.endswith("\n") else ""
+        block = f"# FoolGit ({template_id})\n" + "\n".join(missing) + "\n"
+        path.write_text(content + sep + block, encoding="utf-8")
+        return True, t("gitignore_tpl_added", name=template_id, count=len(missing))
 
     def get_gitignore_content(self) -> str:
         """读取仓库根目录的 .gitignore 文件内容"""
@@ -850,7 +915,11 @@ class GitEngine:
         low = err_text.lower()
         if "permission denied (publickey)" in low or "publickey" in low:
             return t("diag_ssh_key")
-        if any(k in low for k in ("could not read username", "authentication failed", "403", "credential")):
+        if any(k in low for k in (
+            "could not read username", "could not read password",
+            "terminal prompts disabled", "authentication failed",
+            "401", "403", "credential"
+        )):
             return t("diag_https_token")
         if any(k in low for k in ("could not resolve host", "timed out", "connection refused", "unable to access")):
             return t("diag_network")
@@ -887,6 +956,50 @@ class GitEngine:
         if not ref_hash or not new_branch:
             return False, t("recover_bad_args")
         return self.create_branch_at_commit(ref_hash, new_branch)
+
+    def run_doctor(self, check_remote: bool = True) -> List[Dict[str, str]]:
+        """仓库一键健康体检（署名 / 游离分支 / .gitignore / 同步风险 / 远端连通性）"""
+        checks: List[Dict[str, str]] = []
+
+        # 1. Git identity
+        has_id, name, email = self.check_git_identity()
+        if has_id:
+            checks.append({"status": "ok", "label": t("doctor_id_ok", name=name, email=email)})
+        else:
+            checks.append({"status": "fail", "label": t("doctor_id_missing")})
+
+        # 2. Branch / Detached HEAD / Conflicts
+        info = self.get_info()
+        risks = self.check_sync_risks()
+        if risks["detached_head"]:
+            checks.append({"status": "warn", "label": t("risk_detached_head")})
+        elif info["conflicts"]:
+            checks.append({"status": "fail", "label": t("conflict_banner_cli", count=len(info["conflicts"]))})
+        else:
+            checks.append({"status": "ok", "label": t("doctor_branch_ok", branch=info["branch"])})
+
+        # 3. .gitignore presence
+        if (Path(self.repo_path) / ".gitignore").exists():
+            checks.append({"status": "ok", "label": t("doctor_gitignore_ok")})
+        else:
+            checks.append({"status": "warn", "label": t("doctor_gitignore_missing")})
+
+        # 4. Sync risks (sensitive / large files)
+        if risks["sensitive_files"] or risks["large_files"]:
+            for line in self.format_risk_lines(risks):
+                checks.append({"status": "warn", "label": line.lstrip("• ")})
+        else:
+            checks.append({"status": "ok", "label": t("doctor_risks_ok")})
+
+        # 5. Remote connectivity (optional)
+        if check_remote:
+            if not info["remote_url"]:
+                checks.append({"status": "warn", "label": t("sync_step_no_remote")})
+            else:
+                ok_conn, conn_msg = self.test_remote_connection()
+                checks.append({"status": "ok" if ok_conn else "fail", "label": conn_msg})
+
+        return checks
 
 
 # 多仓库扫描时跳过的高噪音目录（极速剪枝 Sprint C Task 1）
