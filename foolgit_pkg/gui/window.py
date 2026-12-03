@@ -8,18 +8,19 @@ import webbrowser
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMainWindow, QMenu, QPushButton, QTextEdit, QVBoxLayout, QWidget
 )
 
+from .. import __version__
 from ..config import ConfigManager
 from ..core import GitEngine, is_git_repo, parse_custom_git_args, run_git
 from ..i18n import get_language, t
 from .dialogs import DialogsMixin
-from .theme import DARK_QSS, alert_dark_dialog, confirm_dark_dialog, create_app_icon
+from .theme import DARK_QSS, alert_dark_dialog, confirm_dark_dialog, create_app_icon, create_dark_dialog, render_diff_html, risk_dark_dialog
 
 
 class GitTaskThread(QThread):
@@ -88,7 +89,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.lbl_logo.setStyleSheet("color: #FFFFFF;")
         top_row.addWidget(self.lbl_logo)
 
-        self.lbl_ver = QLabel("v1.0.0")
+        self.lbl_ver = QLabel(f"v{__version__}")
         self.lbl_ver.setStyleSheet(
             "background-color: #27282D; color: #8C8F99; padding: 2px 6px; border-radius: 4px; font-size: 10px;"
         )
@@ -235,6 +236,17 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.btn_auto_msg.clicked.connect(self._fill_smart_commit_msg)
         chips_row.addWidget(self.btn_auto_msg)
         sync_layout.addLayout(chips_row)
+
+        self.lbl_changes_hint = QLabel(t("gui_changes_strip_hint"))
+        self.lbl_changes_hint.setProperty("class", "Muted")
+        self.lbl_changes_hint.hide()
+        sync_layout.addWidget(self.lbl_changes_hint)
+
+        self.changed_files_list = QListWidget()
+        self.changed_files_list.setMaximumHeight(110)
+        self.changed_files_list.itemDoubleClicked.connect(self._preview_changed_file_item)
+        self.changed_files_list.hide()
+        sync_layout.addWidget(self.changed_files_list)
 
         self.btn_sync = QPushButton("🚀  " + t("preset_sync_name"))
         self.btn_sync.setObjectName("SyncButton")
@@ -387,6 +399,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
         self.lbl_status_pill.setText(status_text)
         self.lbl_sync_preview.setText(self.engine.get_sync_preview())
+        self._refresh_changed_files_strip(info)
 
         pr_url = self.engine.get_pr_compare_url()
         if pr_url:
@@ -515,6 +528,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         for chip_btn, i18n_key in self._commit_chips:
             chip_btn.setText(t(i18n_key))
         self.btn_auto_msg.setText(t("gui_auto_msg_chip"))
+        self.lbl_changes_hint.setText(t("gui_changes_strip_hint"))
         self.btn_conflict_rescue.setText("🚑  " + t("gui_conflict_rescue"))
         self.btn_sync.setText("🚀  " + t("preset_sync_name"))
         self.lbl_act_section.setText(t("gui_quick_actions").upper())
@@ -544,42 +558,45 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         return ok_save
 
     def _action_sync(self):
-        """触发一键保存并同步（含身份检查 + 安全体检）"""
+        """触发一键保存并同步（含身份检查 + 排除项感知安全体检）"""
         if not self._ensure_identity_gui():
             self.log(f"> {t('identity_skipped')}")
             return
 
-        risks = self.engine.check_sync_risks()
+        exclude_paths = []
+        for idx in range(self.changed_files_list.count()):
+            item = self.changed_files_list.item(idx)
+            if item and item.checkState() == Qt.CheckState.Unchecked:
+                fpath = item.data(Qt.ItemDataRole.UserRole)
+                if fpath:
+                    exclude_paths.append(fpath)
+
+        risks = self.engine.check_sync_risks(exclude_paths=exclude_paths or None)
         if risks["has_risk"]:
             lines = [t("risk_warning_title"), ""] + GitEngine.format_risk_lines(risks)
-            msg_box = QMessageBox(self)
-            msg_box.setIcon(QMessageBox.Icon.Warning)
-            msg_box.setWindowTitle(t("gui_risk_confirm_title"))
-            msg_box.setText("\n".join(lines))
-            btn_ignore_sync = None
-            if risks["sensitive_files"] and not risks["detached_head"]:
-                btn_ignore_sync = msg_box.addButton(t("gui_risk_ignore_btn"), QMessageBox.ButtonRole.AcceptRole)
-            btn_yes = msg_box.addButton(QMessageBox.StandardButton.Yes)
-            btn_no = msg_box.addButton(QMessageBox.StandardButton.No)
-            msg_box.setDefaultButton(btn_no)
-            msg_box.exec()
-
-            clicked = msg_box.clickedButton()
-            if clicked == btn_ignore_sync and btn_ignore_sync is not None:
+            can_ignore = bool(risks["sensitive_files"] and not risks["detached_head"])
+            action = risk_dark_dialog(
+                self, t("gui_risk_confirm_title"), "\n".join(lines), can_ignore=can_ignore
+            )
+            if action == "ignore":
                 for sf in risks["sensitive_files"]:
                     _, ign_msg = self.engine.append_to_gitignore(sf)
                     self.log(f"> {ign_msg}")
                 self.refresh_status()
-            elif clicked != btn_yes:
+            elif action != "yes":
                 self.log(f"> {t('cancelled')}")
                 return
 
         user_msg = self.txt_commit.text().strip()
+
         self.log(f"\n> ─── {t('sync_banner')} ───")
         self.log(f"> {t('syncing')}")
 
         def job():
-            return self.engine.one_click_sync(user_msg if user_msg else None)
+            return self.engine.one_click_sync(
+                user_msg if user_msg else None,
+                exclude_paths=exclude_paths if exclude_paths else None,
+            )
 
         self._run_in_background(job, lambda ok: self.txt_commit.clear() if ok else None)
 
@@ -640,12 +657,72 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
         self._run_in_background(job)
 
+    def _refresh_changed_files_strip(self, info: dict):
+        """更新主界面极简改动文件勾选条（工作区干净时自动隐藏）"""
+        unchecked = set()
+        for idx in range(self.changed_files_list.count()):
+            it = self.changed_files_list.item(idx)
+            if it and it.checkState() == Qt.CheckState.Unchecked:
+                unchecked.add(it.data(Qt.ItemDataRole.UserRole))
+
+        self.changed_files_list.clear()
+        if info["is_clean"]:
+            self.lbl_changes_hint.hide()
+            self.changed_files_list.hide()
+            return
+
+        entries = (
+            [("!", f, "#F87171") for f in info.get("conflicts", [])]
+            + [("+", f, "#34D399") for f in info.get("staged", [])]
+            + [("M", f, "#FBBF24") for f in info.get("modified", [])]
+            + [("?", f, "#38BDF8") for f in info.get("untracked", [])]
+        )
+        seen = set()
+        for tag, fpath, color_hex in entries:
+            if fpath in seen:
+                continue
+            seen.add(fpath)
+            item = QListWidgetItem(f"[{tag}]  {fpath}")
+            item.setData(Qt.ItemDataRole.UserRole, fpath)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked if fpath in unchecked else Qt.CheckState.Checked)
+            item.setForeground(QColor(color_hex))
+            self.changed_files_list.addItem(item)
+
+        self.lbl_changes_hint.show()
+        self.changed_files_list.show()
+
+    def _preview_changed_file_item(self, item: QListWidgetItem):
+        """双击主界面改动文件条目，立即弹窗高亮预览 diff"""
+        fpath = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if not fpath:
+            return
+        raw = self.engine.get_diff(file_path=fpath, color=False) or self.engine.get_diff(staged=True, file_path=fpath, color=False)
+        dlg = create_dark_dialog(self, fpath, 660, 440, fixed=False)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(16, 14, 16, 14)
+        txt = QTextEdit()
+        txt.setObjectName("LogConsole")
+        txt.setReadOnly(True)
+        txt.setFont(QFont("Menlo", 12))
+        render_diff_html(txt, raw, t("no_diff"))
+        lay.addWidget(txt)
+        dlg.exec()
+
     def _on_branch_changed(self, branch_name: str):
-        """切换平行宇宙分支"""
+        """切换平行宇宙分支（遇本地修改阻拦时提示 Auto-Locker 自动锁存切换）"""
         if not branch_name:
             return
-        _, msg = self.engine.switch_branch(branch_name)
+        ok, msg = self.engine.switch_branch(branch_name)
         self.log(f"> {msg}")
+        if not ok and self.engine.is_checkout_blocked_by_local_changes(msg):
+            if confirm_dark_dialog(
+                self, "FoolGit",
+                t("switch_blocked_local") + "\n\n" + t("switch_auto_locker_prompt"),
+                danger=False,
+            ):
+                self._run_in_background(lambda: self.engine.auto_locker_switch(branch_name))
+                return
         self.refresh_status()
 
     def _action_new_branch(self):

@@ -353,11 +353,21 @@ class DialogsMixin:
         btn_switch.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_row.addWidget(btn_switch)
 
+        btn_merge = QPushButton(t("gui_branch_merge_btn"))
+        btn_merge.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_row.addWidget(btn_merge)
+        d_layout.addLayout(btn_row)
+
+        btn_row2 = QHBoxLayout()
+        btn_borrow = QPushButton(t("gui_branch_borrow_btn"))
+        btn_borrow.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_row2.addWidget(btn_borrow)
+
         btn_delete = QPushButton("🗑️  " + t("gui_branch_delete_btn"))
         btn_delete.setObjectName("UndoButton")
         btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_row.addWidget(btn_delete)
-        d_layout.addLayout(btn_row)
+        btn_row2.addWidget(btn_delete)
+        d_layout.addLayout(btn_row2)
 
         create_row = QHBoxLayout()
         txt_new_branch = QLineEdit()
@@ -373,8 +383,18 @@ class DialogsMixin:
             curr = branch_list.currentItem()
             if not curr:
                 return
-            _, msg = self.engine.switch_branch(curr.data(Qt.ItemDataRole.UserRole))
+            target_b = curr.data(Qt.ItemDataRole.UserRole)
+            ok, msg = self.engine.switch_branch(target_b)
             self.log(f"> {msg}")
+            if not ok and self.engine.is_checkout_blocked_by_local_changes(msg):
+                if confirm_dark_dialog(
+                    dialog, "FoolGit",
+                    t("switch_blocked_local") + "\n\n" + t("switch_auto_locker_prompt"),
+                    danger=False,
+                ):
+                    _, locker_logs = self.engine.auto_locker_switch(target_b)
+                    for ln in locker_logs:
+                        self.log(f"> {ln}")
             self.refresh_status()
             refresh_branches()
 
@@ -402,7 +422,52 @@ class DialogsMixin:
             self.refresh_status()
             refresh_branches()
 
+        def do_borrow():
+            curr = branch_list.currentItem()
+            if not curr:
+                return
+            src_b = curr.data(Qt.ItemDataRole.UserRole)
+            commits = self.engine.list_other_branch_commits(src_b, 10)
+            if not commits:
+                alert_dark_dialog(dialog, t("gui_branch_borrow_btn"), t("borrow_no_commits", branch=src_b))
+                return
+            labels = [f"[{c['hash']}] {c['msg']} ({c['when']})" for c in commits]
+            chosen, ok_sel = QInputDialog.getItem(
+                dialog, t("gui_branch_borrow_btn"), t("borrow_pick_branch"), labels, 0, False
+            )
+            if ok_sel and chosen:
+                target_hash = commits[labels.index(chosen)]["hash"]
+                ok, msg = self.engine.cherry_pick_commit(target_hash)
+                self.log(f"> {msg}")
+                self.refresh_status()
+                if not ok:
+                    alert_dark_dialog(dialog, t("gui_branch_borrow_btn"), msg, is_error=True)
+
+        def do_merge():
+            curr = branch_list.currentItem()
+            if not curr:
+                return
+            src_b = curr.data(Qt.ItemDataRole.UserRole)
+            prev = self.engine.get_merge_preview(src_b)
+            if not prev["ok"]:
+                alert_dark_dialog(dialog, t("gui_branch_merge_btn"), prev["error"], is_error=True)
+                return
+            if prev["count"] == 0:
+                alert_dark_dialog(dialog, t("gui_branch_merge_btn"), t("merge_nothing", source=src_b))
+                return
+            summary = t("merge_preview_header", source=src_b, target=prev["target"], count=prev["count"])
+            preview_lines = "\n".join(f"• {ln}" for ln in prev["commits"][:5])
+            if confirm_dark_dialog(dialog, t("gui_branch_merge_btn"), f"{summary}\n\n{preview_lines}", danger=False):
+                ok, msg = self.engine.merge_branch(src_b)
+                self.log(f"> {msg}")
+                self.refresh_status()
+                refresh_branches()
+                if not ok:
+                    alert_dark_dialog(dialog, t("gui_branch_merge_btn"), msg, is_error=True)
+
         btn_switch.clicked.connect(do_switch)
+        btn_merge.clicked.connect(do_merge)
+        btn_borrow.clicked.connect(do_borrow)
         btn_delete.clicked.connect(do_delete)
         btn_create.clicked.connect(do_create)
         refresh_branches()
@@ -800,7 +865,7 @@ class DialogsMixin:
         combo_files = QComboBox()
         combo_files.addItem(t("gui_diff_select_file"), "")
         info = self.engine.get_info()
-        for f in list(dict.fromkeys(info["modified"] + info["staged"])):
+        for f in list(dict.fromkeys(info["modified"] + info["staged"] + info["untracked"])):
             combo_files.addItem(f, f)
         top_row.addWidget(combo_files)
         d_layout.addLayout(top_row)
@@ -835,22 +900,33 @@ class DialogsMixin:
         title.setFont(QFont("Helvetica", 14, QFont.Weight.Bold))
         d_layout.addWidget(title)
 
-        hist = self.engine.get_recent_history(25)
+        txt_search = QLineEdit()
+        txt_search.setPlaceholderText("🔍  " + t("history_search_placeholder"))
+        d_layout.addWidget(txt_search)
+
         list_commits = QListWidget()
         list_commits.setFixedHeight(180)
+        d_layout.addWidget(list_commits)
 
         commit_map = {}
-        for item in hist:
-            parts = item.split("|")
-            if len(parts) >= 4:
-                h, author, when, msg = parts[0], parts[1], parts[2], parts[3]
-                deco = f" {parts[4].strip()}" if len(parts) >= 5 and parts[4].strip() else ""
-                display_text = f"● {h}{deco}  ─  {msg}  ({when} · {author})"
-                commit_map[display_text] = h
-                list_commits.addItem(display_text)
-            else:
-                list_commits.addItem(item)
-        d_layout.addWidget(list_commits)
+
+        def reload_commits(query: str = ""):
+            list_commits.clear()
+            commit_map.clear()
+            kw, fpath = GitEngine.parse_history_query(query)
+            hist = self.engine.search_history(kw, 30, file_path=fpath)
+            for item in hist:
+                parts = item.split("|")
+                if len(parts) >= 4:
+                    h, author, when, msg = parts[0], parts[1], parts[2], parts[3]
+                    deco = f" {parts[4].strip()}" if len(parts) >= 5 and parts[4].strip() else ""
+                    display_text = f"● {h}{deco}  ─  {msg}  ({when} · {author})"
+                    commit_map[display_text] = h
+                    list_commits.addItem(display_text)
+                else:
+                    list_commits.addItem(item)
+            if list_commits.count() > 0:
+                list_commits.setCurrentRow(0)
 
         lbl_det = QLabel(t("gui_history_viewer"))
         lbl_det.setProperty("class", "SectionTitle")
@@ -873,8 +949,8 @@ class DialogsMixin:
             render_diff_html(txt_detail, self.engine.get_commit_detail(h))
 
         list_commits.itemSelectionChanged.connect(on_commit_selected)
-        if list_commits.count() > 0:
-            list_commits.setCurrentRow(0)
+        txt_search.textChanged.connect(lambda q: reload_commits(q))
+        reload_commits()
 
         tm_row = QHBoxLayout()
         btn_compare_now = QPushButton("🔍  " + t("gui_diff_viewer"))

@@ -374,3 +374,59 @@ def alert_dark_dialog(parent, title: str, message: str, is_error: bool = False) 
 
     dlg.adjustSize()
     dlg.exec()
+
+
+def risk_dark_dialog(parent, title: str, message: str, can_ignore: bool = False) -> str:
+    """暗黑圆角同步风险提示框，替代原生 QMessageBox 警告弹窗。
+    返回 'ignore'（加入 .gitignore 并继续）、'yes'（仍然同步）、或 'cancel'（取消）。
+    """
+    from PyQt6.QtWidgets import QPushButton
+    from foolgit_pkg.i18n import t
+
+    dlg, btn_row = _build_dark_modal(parent, title, message, min_width=480, text_color="#FDE68A")
+    choice = ["cancel"]
+
+    btn_cancel = QPushButton(t("gui_dark_confirm_no"))
+    btn_cancel.setFixedHeight(34)
+    btn_cancel.setStyleSheet(
+        "QPushButton { background-color: #2B2C32; color: #9CA3AF; border-radius: 8px; "
+        "font-size: 13px; padding: 0 18px; }"
+        "QPushButton:hover { background-color: #35363D; }"
+    )
+    btn_cancel.clicked.connect(dlg.reject)
+    btn_row.addWidget(btn_cancel)
+
+    if can_ignore:
+        btn_ign = QPushButton(t("gui_risk_ignore_btn"))
+        btn_ign.setFixedHeight(34)
+        btn_ign.setStyleSheet(
+            "QPushButton { background-color: #10B981; color: #0B120F; border-radius: 8px; "
+            "font-size: 13px; font-weight: bold; padding: 0 16px; }"
+            "QPushButton:hover { background-color: #34D399; }"
+        )
+
+        def _ign():
+            choice[0] = "ignore"
+            dlg.accept()
+
+        btn_ign.clicked.connect(_ign)
+        btn_row.addWidget(btn_ign)
+
+    btn_yes = QPushButton(t("gui_dark_confirm_yes"))
+    btn_yes.setFixedHeight(34)
+    btn_yes.setStyleSheet(
+        "QPushButton { background-color: #D97706; color: #fff; border-radius: 8px; "
+        "font-size: 13px; font-weight: bold; padding: 0 18px; }"
+        "QPushButton:hover { background-color: #B45309; }"
+    )
+
+    def _yes():
+        choice[0] = "yes"
+        dlg.accept()
+
+    btn_yes.clicked.connect(_yes)
+    btn_row.addWidget(btn_yes)
+
+    dlg.adjustSize()
+    dlg.exec()
+    return choice[0]

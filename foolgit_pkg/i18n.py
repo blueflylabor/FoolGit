@@ -173,7 +173,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "history_title": "Time Machine (Snapshot Album):",
         "history_menu_title": "Time Machine (Snapshot Album):",
         "no_history": "No snapshots recorded yet.",
-        "history_prompt_inspect": "Enter snapshot number [1-{count}] to inspect or time-travel, or Enter to return: ",
         "history_commit_detail_title": "Snapshot [{commit}]:",
         "history_cli_action_prompt": "Time Machine: [b] Branch from here (safe copy), [c] Compare with now, [r] Safe undo, or Enter: ",
         "history_cli_compare_title": "Changes between snapshot [{commit}] and your current desk:",
@@ -513,6 +512,49 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "clone_missing_url": "Please provide a repository URL (e.g. foolgit clone https://github.com/user/repo).",
         "clone_ok": "Cloned successfully: {url}",
         "clone_fail": "Clone failed: {error}",
+
+        # Sprint G: Lazygit-grade CLI dashboard & Borrow Commit
+        "dash_files_label": "Changed Files:",
+        "dash_commits_label": "Recent Snapshots:",
+        "dash_more_files": "... and {count} more files",
+        "branch_opt_borrow": "  [c] Borrow a commit from another branch (copy 1 change)",
+        "gui_branch_borrow_btn": "🍒 Borrow Commit",
+        "borrow_pick_branch": "Select source branch to borrow from:",
+        "borrow_no_commits": "No unique commits found on [{branch}] compared to current branch.",
+        "borrow_pick_commit": "Select commit number to copy here [b to return]: ",
+        "borrow_commit_ok": "Borrowed commit [{hash}] onto current branch!",
+        "borrow_commit_conflict": "Conflict while borrowing [{hash}] — use Conflict Rescue [!] to resolve.",
+        "borrow_commit_fail": "Could not borrow commit: {error}",
+
+        # Sprint H: Searchable Time Machine & Untracked Diff Preview
+        "history_prompt_search": "Enter number to inspect, /keyword or @file to filter, or [b] to return: ",
+        "history_search_empty": "No snapshots matched \"{query}\".",
+        "history_search_placeholder": "Filter by keyword, author, hash, or @filename...",
+        "diff_binary_file": "[Binary file — preview skipped]",
+
+        # Sprint I: Safe Branch Merge & Quick File Menu
+        "branch_opt_merge": "  [m] Merge another branch into current branch (with preview)",
+        "gui_branch_merge_btn": "🔀 Merge into Current",
+        "merge_pick_branch": "Select branch to merge into current branch:",
+        "merge_same_branch": "Please select a different branch to merge.",
+        "merge_nothing": "[{source}] has no new commits to merge.",
+        "merge_preview_header": "Ready to merge [{source}] ➔ [{target}] ({count} commit(s)):",
+        "merge_confirm": "Proceed with merging [{source}]? (y/n): ",
+        "merge_ok": "Merged [{source}] into [{target}] successfully!",
+        "merge_conflict_hint": "Merge from [{source}] hit conflicts — open Conflict Rescue [!] to resolve.",
+        "merge_fail": "Merge failed: {error}",
+        "quick_file_title": "Quick File Actions:",
+        "quick_file_pick_prompt": "Select file number [Enter to return]: ",
+        "quick_file_opt_diff": "Preview Diff",
+        "quick_file_opt_discard": "Discard Changes",
+        "quick_file_opt_ignore": "Add to .gitignore",
+
+        # v1.1 Major Upgrade: Auto-Locker Switch & GUI Live Changed Files Strip
+        "switch_auto_locker_step": "Switching to [{branch}]...",
+        "switch_blocked_local": "Branch switch blocked because your unsaved local edits would be overwritten.",
+        "switch_auto_locker_prompt": "Use Auto-Locker to temporarily lock your edits, switch branch, and restore them automatically?",
+        "switch_auto_locker_cli_prompt": "Use Auto-Locker (lock edits -> switch -> restore)? (y/n): ",
+        "gui_changes_strip_hint": "Changed files (uncheck to keep local, double-click to preview diff):",
     },
 
     # ─────────────────────────────────────────────────────────────
@@ -680,7 +722,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "history_title": "时光机（历史快照相册）：",
         "history_menu_title": "时光机（历史快照相册）：",
         "no_history": "还没有拍过任何快照。",
-        "history_prompt_inspect": "输入快照编号 [1-{count}] 查看详情或穿越，直接回车返回: ",
         "history_commit_detail_title": "快照详情 [{commit}]:",
         "history_cli_action_prompt": "时光机: [b] 穿越并开新宇宙(安全副本), [c] 对比现在桌面, [r] 安全抵消这次改动, 回车返回: ",
         "history_cli_compare_title": "快照 [{commit}] 与你当前桌面的差异:",
@@ -1020,6 +1061,49 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "clone_missing_url": "请提供要克隆的仓库地址（例如 foolgit clone https://github.com/user/repo）。",
         "clone_ok": "克隆成功：{url}",
         "clone_fail": "克隆失败：{error}",
+
+        # Sprint G: Lazygit-grade CLI dashboard & Borrow Commit
+        "dash_files_label": "当前改动文件：",
+        "dash_commits_label": "最近云快照：",
+        "dash_more_files": "…… 还有 {count} 个文件",
+        "branch_opt_borrow": "  [c] 从其他平行宇宙借用一次提交（只搬运那 1 次修改）",
+        "gui_branch_borrow_btn": "🍒 借用提交",
+        "borrow_pick_branch": "请选择要从哪个分支借用提交：",
+        "borrow_no_commits": "分支 [{branch}] 相对当前分支没有独有的新提交。",
+        "borrow_pick_commit": "请输入要借用的提交序号 [b 返回]: ",
+        "borrow_commit_ok": "已将提交 [{hash}] 安全复制到当前分支！",
+        "borrow_commit_conflict": "借用 [{hash}] 时发生冲突 — 请使用「冲突急救 [!]」一键解决。",
+        "borrow_commit_fail": "借用提交失败：{error}",
+
+        # Sprint H: Searchable Time Machine & Untracked Diff Preview
+        "history_prompt_search": "输入序号查看详情，/关键词 或 @文件名 筛选快照，[b] 返回: ",
+        "history_search_empty": "未找到包含「{query}」的历史快照。",
+        "history_search_placeholder": "输入关键词、作者、哈希或 @文件名 筛选快照...",
+        "diff_binary_file": "[二进制文件 — 已跳过内容预览]",
+
+        # Sprint I: Safe Branch Merge & Quick File Menu
+        "branch_opt_merge": "  [m] 合并另一分支到当前分支（先预览再合并）",
+        "gui_branch_merge_btn": "🔀 合并到当前分支",
+        "merge_pick_branch": "请选择要合入当前分支的来源分支：",
+        "merge_same_branch": "请选择与当前分支不同的其他分支进行合并。",
+        "merge_nothing": "分支 [{source}] 没有需要合并的新提交。",
+        "merge_preview_header": "即将把 [{source}] 合并到 [{target}]（共 {count} 次提交）：",
+        "merge_confirm": "确认合入分支 [{source}] 吗？(y/n): ",
+        "merge_ok": "已成功将 [{source}] 合并到 [{target}]！",
+        "merge_conflict_hint": "合并 [{source}] 时发生冲突 — 请使用「冲突急救 [!]」一键解决。",
+        "merge_fail": "合并失败：{error}",
+        "quick_file_title": "单文件极速操作：",
+        "quick_file_pick_prompt": "请选择文件序号 [直接回车返回]: ",
+        "quick_file_opt_diff": "查看差异",
+        "quick_file_opt_discard": "丢弃此文件修改",
+        "quick_file_opt_ignore": "加入 .gitignore",
+
+        # v1.1 Major Upgrade: Auto-Locker Switch & GUI Live Changed Files Strip
+        "switch_auto_locker_step": "正在切换至 [{branch}]...",
+        "switch_blocked_local": "无法直接切换分支，因为当前未保存的修改会被目标分支覆盖。",
+        "switch_auto_locker_prompt": "是否启用「自动储物柜」：暂存当前修改 ➔ 切换分支 ➔ 自动恢复您的修改？",
+        "switch_auto_locker_cli_prompt": "是否启用自动储物柜切换（暂存 -> 切分支 -> 恢复）？(y/n): ",
+        "gui_changes_strip_hint": "本次改动文件（取消勾选可暂不提交，双击预览差异）：",
     }
 }
 

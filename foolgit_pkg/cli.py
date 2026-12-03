@@ -62,8 +62,8 @@ class FoolGitCLI:
     # 单仓库主界面
     # ─────────────────────────────────────────────────────────
 
-    def _render_header(self, info: Dict[str, Any]):
-        """渲染顶部直观健康卡片"""
+    def _render_header(self, info: Dict[str, Any], engine: Optional[GitEngine] = None):
+        """渲染顶部直观健康卡片（含变动文件与最近快照速览）"""
         print()
         repo_name = info["name"]
         branch = info["branch"]
@@ -94,6 +94,30 @@ class FoolGitCLI:
         conflicts = info.get("conflicts") or []
         if conflicts:
             print(f" {c('🚑 ' + t('conflict_banner_cli', count=len(conflicts)), BOLD + RED)}")
+
+        # Lazygit-grade at-a-glance changed files & latest 3 commits
+        if not info["is_clean"]:
+            preview_files = (
+                [("!", f, RED) for f in info.get("conflicts", [])]
+                + [("+", f, GREEN) for f in info.get("staged", [])]
+                + [("M", f, YELLOW) for f in info.get("modified", [])]
+                + [("?", f, CYAN) for f in info.get("untracked", [])]
+            )
+            if preview_files:
+                print(f" {c(t('dash_files_label'), BOLD)}")
+                for tag, fpath, col in preview_files[:5]:
+                    print(f"   {c(f'[{tag}]', col)} {fpath}")
+                if len(preview_files) > 5:
+                    print(f"   {c(t('dash_more_files', count=len(preview_files) - 5), GRAY)}")
+
+        if engine is not None:
+            recent = engine.get_recent_history(3)
+            if recent:
+                print(f" {c(t('dash_commits_label'), BOLD)}")
+                for item in recent:
+                    parts = item.split("|")
+                    if len(parts) >= 4:
+                        print(f"   {c('●', CYAN)} {c(parts[0], YELLOW)} {parts[3]} {c('(' + parts[2] + ')', GRAY)}")
         print()
 
     def _run_single_repo_menu(self):
@@ -103,7 +127,7 @@ class FoolGitCLI:
         while True:
             info = engine.get_info()
 
-            self._render_header(info)
+            self._render_header(info, engine)
             print(f" {c('💡 ' + t('sync_preview_label') + ':', BOLD)} {c(engine.get_sync_preview(), CYAN)}\n")
 
             active_ids = self.config_mgr.get_active_preset_ids()
@@ -168,6 +192,15 @@ class FoolGitCLI:
 
             if choice == "+":
                 self._menu_manage_features()
+                continue
+
+            if choice.lower() == "f":
+                self._action_quick_file(engine)
+                continue
+
+            quick_aliases = {"p": "pull", "d": "diff", "h": "history", "u": "undo", "b": "branch"}
+            if choice.lower() in quick_aliases:
+                self._dispatch_action(engine, {"type": "preset", "id": quick_aliases[choice.lower()]})
                 continue
 
             if choice.isdigit():
@@ -298,7 +331,8 @@ class FoolGitCLI:
         if custom_msg in prefix_map:
             chosen_prefix = prefix_map[custom_msg]
             rest = input(f"{BOLD}{t('commit_prefix_note_prompt', prefix=chosen_prefix)}{RESET}").strip()
-            custom_msg = f"{chosen_prefix} {rest}" if rest else f"{chosen_prefix} {smart_default.replace('update: ', '')}"
+            body = smart_default.split(": ", 1)[1] if ": " in smart_default else smart_default
+            custom_msg = f"{chosen_prefix} {rest}" if rest else f"{chosen_prefix} {body}"
 
         # Sprint C Task 2: 可选排除文件（克制！直接回车默认全量同步）
         info_now = engine.get_info()
@@ -421,6 +455,35 @@ class FoolGitCLI:
 
         prompt_press_enter()
 
+    def _action_quick_file(self, engine: GitEngine):
+        """单文件极速操作（看差异 / 丢弃修改 / 加入 .gitignore）"""
+        files = engine.get_discardable_files()
+        if not files:
+            print(c(f"✨ {t('clean_workspace')}", GREEN))
+            prompt_press_enter()
+            return
+        print(c(f"📄 {t('quick_file_title')}", BOLD + CYAN))
+        for idx, f in enumerate(files, start=1):
+            col = YELLOW if f["status"] == "M" else (GREEN if f["status"] == "A" else CYAN)
+            print(f"  [{idx}] {c('[' + f['status'] + ']', col)} {f['path']}")
+        sel = input(f"\n{BOLD}{t('quick_file_pick_prompt')}{RESET}").strip()
+        if not sel.isdigit() or not (1 <= int(sel) <= len(files)):
+            return
+        target = files[int(sel) - 1]["path"]
+        print(f"\n  {c('[1]', CYAN)} {t('quick_file_opt_diff')}  {c('[2]', RED)} {t('quick_file_opt_discard')}  {c('[3]', YELLOW)} {t('quick_file_opt_ignore')}")
+        act = input(f"{BOLD}{t('prompt_choice')}{RESET}").strip()
+        if act == "1":
+            diff = engine.get_diff(file_path=target, color=True) or engine.get_diff(staged=True, file_path=target, color=True)
+            print(diff if diff else c(t("no_diff"), GREEN))
+        elif act == "2":
+            if input(c(t("discard_file_confirm", target=target), RED)).strip().lower() == "y":
+                ok, msg = engine.undo_action("discard_file", target=target)
+                print(c(msg, GREEN if ok else RED))
+        elif act == "3":
+            ok, msg = engine.append_to_gitignore(target)
+            print(c(msg, GREEN if ok else RED))
+        prompt_press_enter()
+
     def _action_undo(self, engine: GitEngine):
         """后悔药子菜单（含 Sprint C Reflog 紧急找回）"""
         print(c(f"💊 {t('undo_title')}", BOLD + MAGENTA))
@@ -514,6 +577,8 @@ class FoolGitCLI:
 
         print("\n" + t("branch_opt_switch"))
         print(t("branch_opt_new"))
+        print(t("branch_opt_merge"))
+        print(t("branch_opt_borrow"))
         print(t("branch_opt_delete"))
         print(f"  {t('back_to_main')}")
         print()
@@ -526,6 +591,51 @@ class FoolGitCLI:
             if new_b:
                 ok, msg = engine.create_and_switch_branch(new_b)
                 print(c(msg, GREEN if ok else RED))
+        elif sub.lower() == "m":
+            others = [b for b in branches if not b["is_current"]]
+            if not others:
+                print(c(t("branch_none_found"), YELLOW))
+            else:
+                print(c(t("merge_pick_branch"), BOLD))
+                for idx, b in enumerate(others, start=1):
+                    print(f"  [{idx}] {b['name']}")
+                m_pick = input(f"{BOLD}{t('branch_prompt')}{RESET}").strip()
+                if m_pick.isdigit() and 1 <= int(m_pick) <= len(others):
+                    src_b = others[int(m_pick) - 1]["name"]
+                    prev = engine.get_merge_preview(src_b)
+                    if not prev["ok"]:
+                        print(c(prev["error"], RED))
+                    elif prev["count"] == 0:
+                        print(c(t("merge_nothing", source=src_b), GREEN))
+                    else:
+                        print(c(t("merge_preview_header", source=src_b, target=prev["target"], count=prev["count"]), CYAN))
+                        for line in prev["commits"][:5]:
+                            print(f"  ● {line}")
+                        conf = input(f"{BOLD}{t('merge_confirm', source=src_b)}{RESET}").strip().lower()
+                        if conf == "y":
+                            ok, msg = engine.merge_branch(src_b)
+                            print(c(msg, GREEN if ok else RED))
+        elif sub.lower() == "c":
+            others = [b for b in branches if not b["is_current"]]
+            if not others:
+                print(c(t("branch_none_found"), YELLOW))
+            else:
+                print(c(t("borrow_pick_branch"), BOLD))
+                for idx, b in enumerate(others, start=1):
+                    print(f"  [{idx}] {b['name']}")
+                b_pick = input(f"{BOLD}{t('branch_prompt')}{RESET}").strip()
+                if b_pick.isdigit() and 1 <= int(b_pick) <= len(others):
+                    src_b = others[int(b_pick) - 1]["name"]
+                    commits = engine.list_other_branch_commits(src_b, 10)
+                    if not commits:
+                        print(c(t("borrow_no_commits", branch=src_b), YELLOW))
+                    else:
+                        for idx, cm in enumerate(commits, start=1):
+                            print(f"  [{idx}] {c(cm['hash'], YELLOW)} {cm['msg']} {c('(' + cm['when'] + ' · ' + cm['author'] + ')', GRAY)}")
+                        c_pick = input(f"{BOLD}{t('borrow_pick_commit')}{RESET}").strip()
+                        if c_pick.isdigit() and 1 <= int(c_pick) <= len(commits):
+                            ok, msg = engine.cherry_pick_commit(commits[int(c_pick) - 1]["hash"])
+                            print(c(msg, GREEN if ok else RED))
         elif sub.lower() == "d":
             del_b = input(t("branch_delete_prompt")).strip()
             if del_b:
@@ -538,6 +648,13 @@ class FoolGitCLI:
                 target_b = branches[idx - 1]["name"]
                 ok, msg = engine.switch_branch(target_b)
                 print(c(msg, GREEN if ok else RED))
+                if not ok and engine.is_checkout_blocked_by_local_changes(msg):
+                    print(c(t("switch_blocked_local"), YELLOW))
+                    if input(f"{BOLD}{t('switch_auto_locker_cli_prompt')}{RESET}").strip().lower() == "y":
+                        ok_sw, logs = engine.auto_locker_switch(target_b)
+                        for ln in logs:
+                            print(ln)
+                        print(c(t("switch_success", branch=target_b) if ok_sw else t("custom_failed"), GREEN if ok_sw else RED))
             else:
                 print(c(t("out_of_range", choice=sub), RED))
         prompt_press_enter()
@@ -610,51 +727,67 @@ class FoolGitCLI:
                 print(c(t("invalid_choice"), RED))
 
     def _action_history(self, engine: GitEngine):
-        """提交历史及详情查看"""
-        hist = engine.get_recent_history(10)
-        print(c(f"📜 {t('history_menu_title')}", BOLD + CYAN))
-        if not hist:
-            print(t("no_history"))
-            prompt_press_enter()
-            return
+        """提交历史及详情查看（支持 /关键词 与 @文件名 搜索历史快照）"""
+        query = ""
+        while True:
+            kw, fpath = GitEngine.parse_history_query(query)
+            hist = engine.search_history(kw, 15, file_path=fpath)
+            print(c(f"📜 {t('history_menu_title')}", BOLD + CYAN))
+            if not hist:
+                if query:
+                    print(c(t("history_search_empty", query=query), YELLOW))
+                    query = ""
+                    prompt_press_enter()
+                    continue
+                print(t("no_history"))
+                prompt_press_enter()
+                return
 
-        commit_hashes = []
-        for idx, item in enumerate(hist, start=1):
-            parts = item.split("|")
-            if len(parts) >= 4:
-                h, author, when, msg = parts[0], parts[1], parts[2], parts[3]
-                deco = f" {c(parts[4].strip(), GREEN)}" if len(parts) >= 5 and parts[4].strip() else ""
-                commit_hashes.append(h)
-                print(f"  [{idx}] {c('●', CYAN)} {c(h, YELLOW)}{deco} {BOLD}{msg}{RESET} {c('(' + when + ' · ' + author + ')', DIM)}")
-            else:
-                commit_hashes.append(item.split()[0] if item.split() else "")
-                print(f"  [{idx}] {item}")
+            commit_hashes = []
+            for idx, item in enumerate(hist, start=1):
+                parts = item.split("|")
+                if len(parts) >= 4:
+                    h, author, when, msg = parts[0], parts[1], parts[2], parts[3]
+                    deco = f" {c(parts[4].strip(), GREEN)}" if len(parts) >= 5 and parts[4].strip() else ""
+                    commit_hashes.append(h)
+                    print(f"  [{idx}] {c('●', CYAN)} {c(h, YELLOW)}{deco} {BOLD}{msg}{RESET} {c('(' + when + ' · ' + author + ')', DIM)}")
+                else:
+                    commit_hashes.append(item.split()[0] if item.split() else "")
+                    print(f"  [{idx}] {item}")
 
-        print()
-        inspect_choice = input(t("history_prompt_inspect", count=len(commit_hashes))).strip()
-        if inspect_choice.isdigit() and 1 <= int(inspect_choice) <= len(commit_hashes):
-            target_hash = commit_hashes[int(inspect_choice) - 1]
             print()
-            print(c(f"─── {t('history_commit_detail_title', commit=target_hash)} ───", BOLD + CYAN))
-            detail = engine.get_commit_detail(target_hash)
-            print(detail)
-            print()
-            act = input(f"{BOLD}{t('history_cli_action_prompt')}{RESET}").strip().lower()
-            if act == "c":
+            inspect_choice = input(t("history_prompt_search")).strip()
+            if not inspect_choice or inspect_choice.lower() == "b":
+                return
+            if inspect_choice.startswith("/") or inspect_choice.startswith("@"):
+                query = inspect_choice[1:].strip() if inspect_choice.startswith("/") else inspect_choice
+                continue
+            if inspect_choice.isdigit() and 1 <= int(inspect_choice) <= len(commit_hashes):
+                target_hash = commit_hashes[int(inspect_choice) - 1]
                 print()
-                print(c(f"─── {t('history_cli_compare_title', commit=target_hash)} ───", BOLD + CYAN))
-                cmp_diff = engine.diff_against_commit(target_hash, color=True)
-                print(cmp_diff if cmp_diff else c(t("history_cli_compare_clean", commit=target_hash), GREEN))
-            elif act == "r":
-                conf = input(c(t("time_machine_revert_confirm", commit=target_hash) + " (y/n): ", YELLOW)).strip().lower()
-                if conf == "y":
-                    ok, msg = engine.revert_commit(target_hash)
-                    print(c(msg, GREEN if ok else RED))
-            elif act == "b":
-                bname = input(t("time_machine_branch_prompt", commit=target_hash)).strip()
-                if bname:
-                    ok, msg = engine.create_branch_at_commit(target_hash, bname)
-                    print(c(msg, GREEN if ok else RED))
+                print(c(f"─── {t('history_commit_detail_title', commit=target_hash)} ───", BOLD + CYAN))
+                detail = engine.get_commit_detail(target_hash)
+                print(detail)
+                print()
+                act = input(f"{BOLD}{t('history_cli_action_prompt')}{RESET}").strip().lower()
+                if act == "c":
+                    print()
+                    print(c(f"─── {t('history_cli_compare_title', commit=target_hash)} ───", BOLD + CYAN))
+                    cmp_diff = engine.diff_against_commit(target_hash, color=True)
+                    print(cmp_diff if cmp_diff else c(t("history_cli_compare_clean", commit=target_hash), GREEN))
+                elif act == "r":
+                    conf = input(c(t("time_machine_revert_confirm", commit=target_hash) + " (y/n): ", YELLOW)).strip().lower()
+                    if conf == "y":
+                        ok, msg = engine.revert_commit(target_hash)
+                        print(c(msg, GREEN if ok else RED))
+                elif act == "b":
+                    bname = input(t("time_machine_branch_prompt", commit=target_hash)).strip()
+                    if bname:
+                        ok, msg = engine.create_branch_at_commit(target_hash, bname)
+                        print(c(msg, GREEN if ok else RED))
+                break
+            else:
+                print(c(t("invalid_choice"), RED))
 
         prompt_press_enter()
 
@@ -682,7 +815,7 @@ class FoolGitCLI:
                 print(c(t("no_diff"), GREEN))
         elif sub == "3":
             info = engine.get_info()
-            mod_files = list(dict.fromkeys(info["modified"] + info["staged"]))
+            mod_files = list(dict.fromkeys(info["modified"] + info["staged"] + info["untracked"]))
             if not mod_files:
                 print(c(t("diff_no_modified_files"), GREEN))
             else:
@@ -939,6 +1072,15 @@ class FoolGitCLI:
 
             if choice.lower() in ["b", ""]:
                 break
+
+            if choice.lower() == "f":
+                self._action_quick_file(engine)
+                continue
+
+            quick_aliases = {"p": "pull", "d": "diff", "h": "history", "u": "undo", "b": "branch"}
+            if choice.lower() in quick_aliases:
+                self._dispatch_action(engine, {"type": "preset", "id": quick_aliases[choice.lower()]})
+                continue
 
             if choice.isdigit():
                 num = int(choice)

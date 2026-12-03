@@ -255,19 +255,27 @@ class GitEngine:
             or "commit your changes or stash them" in low
         )
 
-    def auto_locker_pull(self) -> Tuple[bool, List[str]]:
-        """自动储物柜拉取：锁存本地改动 -> 安全拉取 -> 恢复本地改动"""
-        logs = []
-        logs.append(f"🔒 {t('pull_auto_locker_step_save')}")
-        ok_save, msg_save = self.stash_save("FoolGit Auto-Locker before pull")
+    @staticmethod
+    def is_checkout_blocked_by_local_changes(err_text: str) -> bool:
+        """判断切换分支失败是否因本地未保存修改会被覆盖引起"""
+        low = err_text.lower()
+        return (
+            "would be overwritten by checkout" in low
+            or "commit your changes or stash them" in low
+        )
+
+    def _run_with_auto_locker(self, stash_note: str, action_label: str, action_fn) -> Tuple[bool, List[str]]:
+        """共享 Auto-Locker 流水线：锁存本地改动 -> 执行操作 -> 恢复本地改动"""
+        logs = [f"🔒 {t('pull_auto_locker_step_save')}"]
+        ok_save, msg_save = self.stash_save(stash_note)
         logs.append(msg_save)
         if not ok_save:
             return False, logs
 
-        logs.append(f"⬇️ {t('pull_auto_locker_step_pull')}")
-        ok_pull, msg_pull = self.safe_pull()
-        logs.append(msg_pull)
-        if not ok_pull:
+        logs.append(f"⚡ {action_label}")
+        ok_act, msg_act = action_fn()
+        logs.append(msg_act)
+        if not ok_act:
             return False, logs
 
         logs.append(f"🔓 {t('pull_auto_locker_step_pop')}")
@@ -277,6 +285,22 @@ class GitEngine:
             logs.append(f"⚠️ {t('pull_auto_locker_pop_conflict')}")
             return False, logs
         return True, logs
+
+    def auto_locker_pull(self) -> Tuple[bool, List[str]]:
+        """自动储物柜拉取：锁存本地改动 -> 安全拉取 -> 恢复本地改动"""
+        return self._run_with_auto_locker(
+            "FoolGit Auto-Locker before pull",
+            t("pull_auto_locker_step_pull"),
+            self.safe_pull,
+        )
+
+    def auto_locker_switch(self, branch_name: str) -> Tuple[bool, List[str]]:
+        """自动储物柜切分支：锁存本地改动 -> 切换分支 -> 恢复本地改动"""
+        return self._run_with_auto_locker(
+            f"FoolGit Auto-Locker before switch to {branch_name}",
+            t("switch_auto_locker_step", branch=branch_name),
+            lambda: self.switch_branch(branch_name),
+        )
 
     def safe_pull(self) -> Tuple[bool, str]:
         """安全拉取最新代码并给出通俗多语言反馈"""
@@ -314,13 +338,19 @@ class GitEngine:
         if not info["remote_url"]:
             logs.append(f"⚠️ {t('sync_step_no_remote')}")
 
-        # 1. 安全 Pull
+        # 1. 安全 Pull（若被本地改动阻拦，自动启用 Auto-Locker 锁存拉取并恢复）
         if info["remote_url"]:
             logs.append(f"▸ {t('sync_step_pull')}")
             pull_ok, pull_msg = self.safe_pull()
             logs.append(pull_msg)
             if not pull_ok and "未建立" not in pull_msg and "does not exist" not in pull_msg:
-                return False, logs
+                if self.is_pull_blocked_by_local_changes(pull_msg):
+                    ok_auto, auto_logs = self.auto_locker_pull()
+                    logs.extend(auto_logs)
+                    if not ok_auto:
+                        return False, logs
+                else:
+                    return False, logs
 
         info = self.get_info()
 
@@ -338,19 +368,22 @@ class GitEngine:
                 return False, logs
 
             # Sprint C Task 2: 可选排除文件（reset HEAD -- <path>，若无 HEAD 则 rm --cached）
-            if exclude_paths:
-                cleaned_excludes = [ep.strip() for ep in exclude_paths if ep and ep.strip()]
-                if cleaned_excludes:
-                    has_head = run_git(["rev-parse", "--verify", "HEAD"], cwd=self.repo_path).success
-                    for ep in cleaned_excludes:
-                        if has_head:
-                            run_git(["reset", "HEAD", "--", ep], cwd=self.repo_path)
-                        else:
-                            run_git(["rm", "--cached", "-r", "--", ep], cwd=self.repo_path)
-                    logs.append(f"⚠️ {t('sync_excluded_files', files=', '.join(cleaned_excludes))}")
+            cleaned_excludes = [ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()]
+            if cleaned_excludes:
+                has_head = run_git(["rev-parse", "--verify", "HEAD"], cwd=self.repo_path).success
+                for ep in cleaned_excludes:
+                    if has_head:
+                        run_git(["reset", "HEAD", "--", ep], cwd=self.repo_path)
+                    else:
+                        run_git(["rm", "--cached", "-r", "--", ep], cwd=self.repo_path)
+                logs.append(f"⚠️ {t('sync_excluded_files', files=', '.join(cleaned_excludes))}")
 
-            # 4. Commit
-            commit_text = custom_msg.strip() if custom_msg and custom_msg.strip() else self.generate_smart_commit_msg()
+            # 4. Commit（智能摘要仅统计本次实际提交的文件，排除 exclude_paths）
+            commit_text = (
+                custom_msg.strip()
+                if custom_msg and custom_msg.strip()
+                else self.generate_smart_commit_msg(exclude_paths=cleaned_excludes or None)
+            )
             logs.append(f"▸ {t('sync_step_commit', msg=commit_text)}")
             commit_res = run_git(["commit", "-m", commit_text], cwd=self.repo_path)
             if not commit_res.success:
@@ -384,11 +417,17 @@ class GitEngine:
     def undo_action(self, mode: str, target: Optional[str] = None) -> Tuple[bool, str]:
         """通俗多语言后悔药体系"""
         if mode == "discard_all":
-            res1 = run_git(["reset", "--hard", "HEAD"], cwd=self.repo_path)
+            has_head = run_git(["rev-parse", "--verify", "HEAD"], cwd=self.repo_path).success
+            if has_head:
+                res1 = run_git(["reset", "--hard", "HEAD"], cwd=self.repo_path)
+                if not res1.success:
+                    return False, f"❌ {res1.stderr or res1.stdout}"
+            else:
+                run_git(["rm", "-rf", "--cached", "--ignore-unmatch", "."], cwd=self.repo_path)
             res2 = run_git(["clean", "-fd"], cwd=self.repo_path)
-            if res1.success:
+            if res2.success:
                 return True, f"✅ {t('discard_all_success')}"
-            return False, f"❌ {res1.stderr}"
+            return False, f"❌ {res2.stderr or res2.stdout}"
 
         elif mode == "discard_file":
             if not target:
@@ -451,6 +490,41 @@ class GitEngine:
         if res.success:
             return True, f"🎉 {t('create_branch_success', branch=new_branch_name)}"
         return False, f"❌ {res.stderr or res.stdout}"
+
+    def get_merge_preview(self, source_branch: str) -> Dict[str, Any]:
+        """合并前预览：统计目标分支相对当前分支的待合入提交数与列表"""
+        source_branch = source_branch.strip()
+        target = self.get_info()["branch"]
+        if not source_branch or source_branch == target:
+            return {
+                "ok": False, "source": source_branch, "target": target,
+                "count": 0, "commits": [], "error": t("merge_same_branch"),
+            }
+        res = run_git(["log", f"HEAD..{source_branch}", "--oneline"], cwd=self.repo_path)
+        if not res.success:
+            return {
+                "ok": False, "source": source_branch, "target": target,
+                "count": 0, "commits": [], "error": res.stderr or res.stdout,
+            }
+        commits = res.stdout.splitlines() if res.stdout else []
+        return {
+            "ok": True, "source": source_branch, "target": target,
+            "count": len(commits), "commits": commits[:10], "error": "",
+        }
+
+    def merge_branch(self, source_branch: str) -> Tuple[bool, str]:
+        """安全合并指定分支到当前分支（冲突时引导进入冲突急救）"""
+        source_branch = source_branch.strip()
+        target = self.get_info()["branch"]
+        if not source_branch or source_branch == target:
+            return False, f"⚠️ {t('merge_same_branch')}"
+        res = run_git(["merge", "--no-edit", source_branch], cwd=self.repo_path)
+        if res.success:
+            return True, f"🎉 {t('merge_ok', source=source_branch, target=target)}"
+        err = res.stderr or res.stdout
+        if "conflict" in err.lower() or "冲突" in err or self.get_conflict_files():
+            return False, f"🚑 {t('merge_conflict_hint', source=source_branch)}"
+        return False, f"❌ {t('merge_fail', error=err)}"
 
     def stash_save(self, note: str = "") -> Tuple[bool, str]:
         """把当前未完成的代码存入暂存箱"""
@@ -549,21 +623,77 @@ class GitEngine:
             return True, f"✅ {t(key, file=file_path)}"
         return False, f"❌ {add_res.stderr or add_res.stdout}"
 
-    def generate_smart_commit_msg(self) -> str:
-        """根据当前改动文件自动生成简洁可读的提交说明"""
+    def generate_smart_commit_msg(self, exclude_paths: Optional[List[str]] = None) -> str:
+        """根据当前改动文件类型、目录作用域与变更性质自动生成语义化提交说明"""
         info = self.get_info()
-        changed = list(dict.fromkeys(info["staged"] + info["modified"] + info["untracked"]))
+        excl = {ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()}
+        changed = [
+            p for p in dict.fromkeys(info["staged"] + info["modified"] + info["untracked"])
+            if p not in excl
+        ]
         if not changed:
             return f"update: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+
+        def _is_doc(p: str) -> bool:
+            low = p.lower()
+            name = Path(p).name.lower()
+            return (
+                low.endswith((".md", ".rst", ".txt"))
+                or low.startswith("docs/")
+                or name.startswith(("readme", "license", "changelog"))
+            )
+
+        def _is_test(p: str) -> bool:
+            low = p.lower()
+            name = Path(p).name.lower()
+            return (
+                low.startswith(("tests/", "test/"))
+                or "/tests/" in low
+                or name.startswith("test_")
+                or name.endswith(("_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts"))
+            )
+
+        def _is_chore(p: str) -> bool:
+            low = p.lower()
+            name = Path(p).name.lower()
+            return (
+                name in {"makefile", "pyproject.toml", "setup.py", "package.json", "requirements.txt", ".gitignore", "foolgit.spec"}
+                or low.startswith((".github/", "scripts/"))
+                or low.endswith((".yml", ".yaml", ".toml", ".json", ".sh", ".bat"))
+            )
+
+        mod_kept = [p for p in info["modified"] if p not in excl]
+        untracked_kept = [p for p in info["untracked"] if p not in excl]
+
+        if all(_is_doc(p) for p in changed):
+            kind = "docs"
+        elif all(_is_test(p) for p in changed):
+            kind = "test"
+        elif all(_is_chore(p) for p in changed):
+            kind = "chore"
+        elif not mod_kept and untracked_kept and not any(Path(p).name.startswith(".") for p in changed):
+            kind = "feat"
+        else:
+            parents = {Path(p).parts[0] for p in changed if len(Path(p).parts) > 1}
+            if len(parents) == 1:
+                scope = next(iter(parents))
+                kind = f"update({scope})"
+            else:
+                kind = "update"
+
         names = [Path(p).name for p in changed[:2]]
         suffix = f", +{len(changed) - 2}" if len(changed) > 2 else ""
-        return f"update: {len(changed)} file(s) ({', '.join(names)}{suffix})"
+        return f"{kind}: {len(changed)} file(s) ({', '.join(names)}{suffix})"
 
-    def check_sync_risks(self, large_mb: int = 10) -> Dict[str, Any]:
-        """同步前安全巡检：检测游离 HEAD、超大文件与敏感文件"""
+    def check_sync_risks(self, large_mb: int = 10, exclude_paths: Optional[List[str]] = None) -> Dict[str, Any]:
+        """同步前安全巡检：检测游离 HEAD、超大文件与敏感文件（自动忽略 exclude_paths）"""
         info = self.get_info()
+        excl = {ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()}
         detached_head = info["branch"] in ("HEAD", "(detached)")
-        changed = list(dict.fromkeys(info["modified"] + info["untracked"] + info["staged"]))
+        changed = [
+            p for p in dict.fromkeys(info["modified"] + info["untracked"] + info["staged"])
+            if p not in excl
+        ]
         large_files: List[Tuple[str, float]] = []
         sensitive_files: List[str] = []
         sensitive_names = {".env", ".ds_store", "id_rsa", "id_ed25519"}
@@ -661,13 +791,50 @@ class GitEngine:
         except Exception as e:
             return False, f"❌ {str(e)}"
 
-    def get_recent_history(self, count: int = 10) -> List[str]:
-        """获取最近简明提交流水线（含分支/标签装饰）"""
+    @staticmethod
+    def parse_history_query(raw_query: str) -> Tuple[str, Optional[str]]:
+        """解析时光机查询串：支持 '@文件名 [关键词]' 或纯关键词"""
+        s = raw_query.strip()
+        if s.startswith("@") and len(s) > 1:
+            parts = s[1:].split(None, 1)
+            fpath = parts[0].strip()
+            kw = parts[1].strip() if len(parts) > 1 else ""
+            return kw, (fpath or None)
+        return s, None
+
+    def get_recent_history(self, count: int = 10, file_path: Optional[str] = None) -> List[str]:
+        """获取最近简明提交流水线（含分支/标签装饰，可选按文件过滤）"""
         cmd = ["log", f"-n{count}", "--pretty=format:%h|%an|%ar|%s|%d"]
+        if file_path and file_path.strip():
+            cmd.extend(["--", file_path.strip()])
         res = run_git(cmd, cwd=self.repo_path)
         if res.success and res.stdout:
             return res.stdout.splitlines()
         return []
+
+    def search_history(self, query: str = "", count: int = 25, file_path: Optional[str] = None) -> List[str]:
+        """按提交说明/作者/哈希或指定文件路径搜索历史快照"""
+        q = query.strip()
+        fp = file_path.strip() if file_path and file_path.strip() else None
+        if not q:
+            return self.get_recent_history(count, file_path=fp)
+
+        # 先按提交说明搜索（忽略大小写）
+        fmt = "--pretty=format:%h|%an|%ar|%s|%d"
+        cmd = ["log", f"-n{count}", "--grep", q, "-i", fmt]
+        if fp:
+            cmd.extend(["--", fp])
+        res = run_git(cmd, cwd=self.repo_path)
+        if res.success and res.stdout:
+            return res.stdout.splitlines()
+
+        # 回退：按作者或哈希前缀过滤最近 100 条提交
+        low = q.lower()
+        recent = self.get_recent_history(100, file_path=fp)
+        return [
+            line for line in recent
+            if low in line.lower()
+        ][:count]
 
     def get_diff_stat(self) -> str:
         """获取简明改动差异统计"""
@@ -801,7 +968,7 @@ class GitEngine:
         return False, msg
 
     def get_diff(self, staged: bool = False, file_path: Optional[str] = None, color: bool = False) -> str:
-        """获取工作区或暂存区的代码修改差异 (diff)"""
+        """获取工作区或暂存区的代码修改差异 (diff)，支持新创建未跟踪文件预览"""
         cmd = ["diff"]
         if color:
             cmd.append("--color=always")
@@ -810,7 +977,29 @@ class GitEngine:
         if file_path:
             cmd.extend(["--", file_path])
         res = run_git(cmd, cwd=self.repo_path)
-        return res.stdout if res.success else ""
+        if res.success and res.stdout:
+            return res.stdout
+
+        # 若指定了单文件且 git diff 为空，检查是否为新增未跟踪文件
+        if file_path and not staged:
+            info = self.get_info()
+            if file_path in info.get("untracked", []):
+                target = Path(self.repo_path) / file_path
+                if target.is_file():
+                    try:
+                        raw_bytes = target.read_bytes()
+                    except OSError:
+                        return ""
+                    if b"\x00" in raw_bytes[:4096]:
+                        return t("diff_binary_file")
+                    lines = raw_bytes.decode("utf-8", errors="replace").splitlines()[:200]
+                    header = [f"--- /dev/null", f"+++ b/{file_path}", f"@@ -0,0 +1,{len(lines)} @@"]
+                    if color:
+                        body = [f"\033[32m+{ln}\033[0m" for ln in lines]
+                    else:
+                        body = [f"+{ln}" for ln in lines]
+                    return "\n".join(header + body)
+        return ""
 
     def get_commit_detail(self, commit_hash: str) -> str:
         """获取具体某次提交的详细改动与元数据"""
@@ -1000,6 +1189,45 @@ class GitEngine:
                 checks.append({"status": "ok" if ok_conn else "fail", "label": conn_msg})
 
         return checks
+
+    # ─────────────────────────────────────────────────────────────
+    # Sprint G: 跨分支借用提交 (Cherry-Pick 零黑话封装)
+    # ─────────────────────────────────────────────────────────────
+
+    def list_other_branch_commits(self, branch_name: str, limit: int = 10) -> List[Dict[str, str]]:
+        """列出目标分支相对于当前 HEAD 多出的最近 N 条提交"""
+        branch_name = branch_name.strip()
+        if not branch_name:
+            return []
+        res = run_git(
+            ["log", f"HEAD..{branch_name}", f"-n{limit}", "--pretty=format:%h|%an|%cr|%s"],
+            cwd=self.repo_path
+        )
+        commits: List[Dict[str, str]] = []
+        if res.success and res.stdout:
+            for line in res.stdout.splitlines():
+                parts = line.split("|", 3)
+                if len(parts) == 4:
+                    commits.append({
+                        "hash": parts[0],
+                        "author": parts[1],
+                        "when": parts[2],
+                        "msg": parts[3],
+                    })
+        return commits
+
+    def cherry_pick_commit(self, commit_hash: str) -> Tuple[bool, str]:
+        """将另一分支的某次提交安全复制到当前分支"""
+        commit_hash = commit_hash.strip()
+        if not commit_hash:
+            return False, t("recover_bad_args")
+        res = run_git(["cherry-pick", commit_hash], cwd=self.repo_path)
+        if res.success:
+            return True, t("borrow_commit_ok", hash=commit_hash)
+        err = res.stderr or res.stdout
+        if "conflict" in err.lower() or "冲突" in err:
+            return False, t("borrow_commit_conflict", hash=commit_hash)
+        return False, t("borrow_commit_fail", error=err)
 
 
 # 多仓库扫描时跳过的高噪音目录（极速剪枝 Sprint C Task 1）

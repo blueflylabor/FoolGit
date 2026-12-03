@@ -1,0 +1,52 @@
+name: FoolGit CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile check
+        run: python3 -m py_compile foolgit_pkg/*.py foolgit_pkg/gui/*.py tests/test_foolgit.py
+      - name: Run unit tests
+        run: make test
+
+  gui-offscreen-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Qt system libs & PyQt6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libxkbcommon0 libgl1
+          pip install PyQt6
+      - name: PyQt6 offscreen smoke check
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 -c "
+          import sys
+          from PyQt6.QtWidgets import QApplication
+          from foolgit_pkg.gui import FoolGitMainWindow
+          app = QApplication(sys.argv)
+          win = FoolGitMainWindow('.')
+          win.apply_language('zh')
+          win.apply_language('en')
+          win.close()
+          print('PyQt6 offscreen smoke OK')
+          "

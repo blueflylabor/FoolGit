@@ -412,6 +412,12 @@ class TestSprintC(unittest.TestCase):
             "doctor_gitignore_ok", "doctor_gitignore_missing",
             "doctor_risks_ok", "sync_cli_risk_abort",
             "doctor_btn", "clone_missing_url", "clone_ok", "clone_fail",
+            "dash_files_label", "dash_commits_label", "dash_more_files",
+            "branch_opt_borrow", "gui_branch_borrow_btn", "borrow_pick_branch",
+            "borrow_no_commits", "borrow_pick_commit", "borrow_commit_ok",
+            "borrow_commit_conflict", "borrow_commit_fail",
+            "history_prompt_search", "history_search_empty",
+            "history_search_placeholder", "diff_binary_file",
         ):
             self.assertIn(key, TRANSLATIONS["en"])
             self.assertIn(key, TRANSLATIONS["zh"])
@@ -476,6 +482,173 @@ class TestSprintC(unittest.TestCase):
         ok_clone, msg_clone = clone_repo(str(self.repo), str(bare_dst), cwd=str(self.root))
         self.assertTrue(ok_clone, msg_clone)
         self.assertTrue((bare_dst / ".git").exists())
+
+    def test_list_other_branch_commits_and_cherry_pick(self):
+        """能列出其他分支独有提交并安全借用（cherry-pick）到当前分支"""
+        orig_branch = self.engine.get_info()["branch"]
+        ok_b, _ = self.engine.create_and_switch_branch("feat-cherry")
+        self.assertTrue(ok_b)
+        (self.repo / "cherry.txt").write_text("picked\n", encoding="utf-8")
+        ok_s, _ = self.engine.one_click_sync("add cherry file")
+        self.assertTrue(ok_s)
+
+        self.engine.switch_branch(orig_branch)
+        commits = self.engine.list_other_branch_commits("feat-cherry", 5)
+        self.assertEqual(len(commits), 1)
+        self.assertEqual(commits[0]["msg"], "add cherry file")
+
+        ok_cp, msg_cp = self.engine.cherry_pick_commit(commits[0]["hash"])
+        self.assertTrue(ok_cp, msg_cp)
+        self.assertTrue((self.repo / "cherry.txt").exists())
+
+    def test_search_history_and_untracked_diff_preview(self):
+        """search_history 支持按关键词/哈希筛选，get_diff 支持未跟踪文本与二进制文件保护"""
+        (self.repo / "alpha.py").write_text("x = 1\n", encoding="utf-8")
+        self.engine.one_click_sync("feat: add alpha module")
+        (self.repo / "beta.py").write_text("y = 2\n", encoding="utf-8")
+        self.engine.one_click_sync("fix: resolve beta bug")
+
+        hits = self.engine.search_history("ALPHA", 10)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("alpha module", hits[0])
+
+        none_hits = self.engine.search_history("no_such_keyword_xyz", 10)
+        self.assertEqual(none_hits, [])
+
+        # 未跟踪文本文件 diff 预览
+        (self.repo / "new_note.txt").write_text("hello\nworld\n", encoding="utf-8")
+        diff_txt = self.engine.get_diff(file_path="new_note.txt", color=False)
+        self.assertIn("+++ b/new_note.txt", diff_txt)
+        self.assertIn("+hello", diff_txt)
+
+        # 未跟踪二进制文件保护
+        (self.repo / "blob.bin").write_bytes(b"\x00\x01\x02\x03")
+        diff_bin = self.engine.get_diff(file_path="blob.bin", color=False)
+        self.assertEqual(diff_bin, t("diff_binary_file"))
+
+    def test_merge_preview_and_merge_branch_and_conflict(self):
+        """get_merge_preview 与 merge_branch 支持正常合并、同分支拦截与冲突提示"""
+        orig_branch = self.engine.get_info()["branch"]
+        same_prev = self.engine.get_merge_preview(orig_branch)
+        self.assertFalse(same_prev["ok"])
+
+        self.engine.create_and_switch_branch("feat-merge")
+        (self.repo / "feat.txt").write_text("feature work\n", encoding="utf-8")
+        self.engine.one_click_sync("feat: add feat.txt")
+
+        self.engine.switch_branch(orig_branch)
+        prev = self.engine.get_merge_preview("feat-merge")
+        self.assertTrue(prev["ok"])
+        self.assertEqual(prev["count"], 1)
+
+        ok_m, msg_m = self.engine.merge_branch("feat-merge")
+        self.assertTrue(ok_m, msg_m)
+        self.assertTrue((self.repo / "feat.txt").exists())
+
+        # 制造合并冲突并验证提示
+        self.engine.create_and_switch_branch("feat-conflict")
+        (self.repo / "main.py").write_text("from feat-conflict\n", encoding="utf-8")
+        self.engine.one_click_sync("change main.py on branch")
+        self.engine.switch_branch(orig_branch)
+        (self.repo / "main.py").write_text("from main\n", encoding="utf-8")
+        self.engine.one_click_sync("change main.py on main")
+
+        ok_c, msg_c = self.engine.merge_branch("feat-conflict")
+        self.assertFalse(ok_c)
+        self.assertTrue(self.engine.get_conflict_files())
+        self.assertIn("feat-conflict", msg_c)
+        self.engine.abort_merge()
+
+    def test_parse_history_query_and_file_history_and_sprint_i_i18n(self):
+        """parse_history_query 支持 @文件 语法，search_history 按文件精确过滤，Sprint I 词条对等"""
+        self.assertEqual(GitEngine.parse_history_query("@core.py fix"), ("fix", "core.py"))
+        self.assertEqual(GitEngine.parse_history_query("hello"), ("hello", None))
+
+        (self.repo / "only_a.py").write_text("a1\n", encoding="utf-8")
+        self.engine.one_click_sync("touch a")
+        (self.repo / "only_b.py").write_text("b1\n", encoding="utf-8")
+        self.engine.one_click_sync("touch b")
+
+        hits_a = self.engine.search_history("", 20, file_path="only_a.py")
+        self.assertEqual(len(hits_a), 1)
+        self.assertIn("touch a", hits_a[0])
+
+        for key in (
+            "branch_opt_merge", "gui_branch_merge_btn", "merge_pick_branch",
+            "merge_same_branch", "merge_nothing", "merge_preview_header",
+            "merge_confirm", "merge_ok", "merge_conflict_hint", "merge_fail",
+            "quick_file_title", "quick_file_pick_prompt",
+            "quick_file_opt_diff", "quick_file_opt_discard", "quick_file_opt_ignore",
+            "switch_auto_locker_step", "switch_blocked_local",
+            "switch_auto_locker_prompt", "switch_auto_locker_cli_prompt",
+            "gui_changes_strip_hint",
+        ):
+            self.assertIn(key, TRANSLATIONS["en"], f"Missing EN key: {key}")
+            self.assertIn(key, TRANSLATIONS["zh"], f"Missing ZH key: {key}")
+
+    def test_semantic_smart_commit_msg_and_auto_locker_switch(self):
+        """v1.1 语义化智能摘要与 Auto-Locker 切分支救援"""
+        # 1. 纯文档改动 -> docs:
+        (self.repo / "README.md").write_text("# Doc\n", encoding="utf-8")
+        self.assertTrue(self.engine.generate_smart_commit_msg().startswith("docs: "))
+        self.engine.one_click_sync("docs")
+
+        # 2. 纯测试改动 -> test:
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / "tests" / "test_demo.py").write_text("assert True\n", encoding="utf-8")
+        self.assertTrue(self.engine.generate_smart_commit_msg().startswith("test: "))
+        self.engine.one_click_sync("test")
+
+        # 3. 纯新源码文件 -> feat:
+        (self.repo / "helper.py").write_text("def hi(): pass\n", encoding="utf-8")
+        self.assertTrue(self.engine.generate_smart_commit_msg().startswith("feat: "))
+        self.engine.one_click_sync("feat")
+
+        # 4. Auto-Locker 切分支（本地修改与目标分支冲突阻拦时自动锁存切回并恢复）
+        orig = self.engine.get_info()["branch"]
+        self.engine.create_and_switch_branch("other-branch")
+        (self.repo / "main.py").write_text("from other\n", encoding="utf-8")
+        self.engine.one_click_sync("other branch edit")
+        self.engine.switch_branch(orig)
+
+        # 修改一个不冲突的新内容在 main.py，尝试切换到 other-branch 应被 git 拦截
+        (self.repo / "main.py").write_text("local wip\n", encoding="utf-8")
+        ok_sw, err_sw = self.engine.switch_branch("other-branch")
+        self.assertFalse(ok_sw)
+        self.assertTrue(self.engine.is_checkout_blocked_by_local_changes(err_sw))
+
+        # 使用另一条无冲突分支验证 auto_locker_switch 完整闭环
+        self.engine.undo_action("discard_all")
+        self.engine.create_and_switch_branch("clean-target")
+        self.engine.switch_branch(orig)
+        (self.repo / "main.py").write_text("wip kept across switch\n", encoding="utf-8")
+        ok_auto, logs = self.engine.auto_locker_switch("clean-target")
+        self.assertTrue(ok_auto, "\n".join(logs))
+        self.assertEqual(self.engine.get_info()["branch"], "clean-target")
+        self.assertIn("wip kept across switch", (self.repo / "main.py").read_text(encoding="utf-8"))
+
+    def test_exclude_aware_smart_msg_and_risk_check_and_unborn_discard(self):
+        """排除文件不污染智能摘要与风险检查；无 HEAD 仓库也能安全擦除改动"""
+        (self.repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        (self.repo / "GUIDE.md").write_text("# Guide\n", encoding="utf-8")
+
+        # 排除 .env 后，风险体检应为安全且智能摘要为 docs:
+        risks_excl = self.engine.check_sync_risks(exclude_paths=[".env"])
+        self.assertFalse(risks_excl["has_risk"])
+        msg_excl = self.engine.generate_smart_commit_msg(exclude_paths=[".env"])
+        self.assertTrue(msg_excl.startswith("docs: "), msg_excl)
+        self.assertIn("1 file(s)", msg_excl)
+
+        # 无 HEAD 全新仓库调用 undo_action("discard_all") 不报错且清空未提交文件
+        unborn = self.root / "unborn_discard"
+        unborn.mkdir()
+        run_git(["init"], cwd=str(unborn))
+        (unborn / "tmp.txt").write_text("hello\n", encoding="utf-8")
+        run_git(["add", "-A"], cwd=str(unborn))
+        u_eng = GitEngine(str(unborn))
+        ok_d, msg_d = u_eng.undo_action("discard_all")
+        self.assertTrue(ok_d, msg_d)
+        self.assertTrue(u_eng.get_info()["is_clean"])
 
 
 if __name__ == "__main__":
