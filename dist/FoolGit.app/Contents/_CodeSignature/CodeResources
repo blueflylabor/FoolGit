@@ -394,11 +394,11 @@
 		</data>
 		<key>Resources/base_library.zip</key>
 		<data>
-		LfXeYYqOdKUqBW6NudCOI6r/Y8I=
+		ENr8SJRfeVBdOXcETczyRzHjgTE=
 		</data>
 		<key>Resources/foolgit_pkg/__init__.py</key>
 		<data>
-		YZW+mrKEV9m/hjwno2wfvarcnWU=
+		FHPe3ucFYLGv0XriIVOyzvJkt+w=
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/__init__.cpython-311.pyc</key>
 		<data>
@@ -410,7 +410,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/__init__.cpython-314.pyc</key>
 		<data>
-		C4BZO+vCljKJ/Uz7itaLfQglgPc=
+		dfEzUC78hHyPQ/OGPOJIfM40Qyk=
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/cli.cpython-311.pyc</key>
 		<data>
@@ -422,7 +422,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/cli.cpython-314.pyc</key>
 		<data>
-		qRq06t1D3AfPnri7evdvhlewlV0=
+		bG5w6dWjm3POanElOooNnFBbRyA=
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/cli_entry.cpython-311.pyc</key>
 		<data>
@@ -458,7 +458,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/core.cpython-314.pyc</key>
 		<data>
-		sJiR1BFjwZiy40BoNXTdfiPQPdU=
+		9seAOjOqBBOBn5LFyAVTZUQYEhk=
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/gui.cpython-311.pyc</key>
 		<data>
@@ -482,7 +482,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/i18n.cpython-314.pyc</key>
 		<data>
-		2musVcBRZHQQrN/5an9FnBBospc=
+		sya7WU3MiN7SOumRVddL1hth15E=
 		</data>
 		<key>Resources/foolgit_pkg/__pycache__/presets.cpython-311.pyc</key>
 		<data>
@@ -510,7 +510,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/cli.py</key>
 		<data>
-		tRW9UpnXZW60Mu1NH0jbRnoCf1E=
+		1fApzTMGzAXgf9ybwjcETt2oDTY=
 		</data>
 		<key>Resources/foolgit_pkg/cli_entry.py</key>
 		<data>
@@ -522,7 +522,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/core.py</key>
 		<data>
-		23z02qXlHmIEi9jF2yqH1dSkXc0=
+		ak0nh6v/f7B4CsnouiYEw5nzAgY=
 		</data>
 		<key>Resources/foolgit_pkg/gui/__init__.py</key>
 		<data>
@@ -534,27 +534,27 @@
 		</data>
 		<key>Resources/foolgit_pkg/gui/__pycache__/dialogs.cpython-314.pyc</key>
 		<data>
-		6ztQnXhJKIQBINZ0KU+NV7bwsac=
+		N3fkZTa344Vmhp+diWrWa45xqss=
 		</data>
 		<key>Resources/foolgit_pkg/gui/__pycache__/theme.cpython-314.pyc</key>
 		<data>
-		/3h2zvX14WRLkE7nZ/lZzsl+7b4=
+		oo1YYg5iNGa34NBgebOF+j/sEVA=
 		</data>
 		<key>Resources/foolgit_pkg/gui/__pycache__/window.cpython-314.pyc</key>
 		<data>
-		X+aMZkWm4R80GfyOgmYiJwl3R8s=
+		A+f8fYiFPcdrOPFY2PYBFFhiTHI=
 		</data>
 		<key>Resources/foolgit_pkg/gui/dialogs.py</key>
 		<data>
-		x+NG9d1tq/jmPSzHN6KkjMqUpkw=
+		BGg9pEeMRgO1ZTTDm4da1u3RO+w=
 		</data>
 		<key>Resources/foolgit_pkg/gui/theme.py</key>
 		<data>
-		hANueBvaD8OTXkR5st5pxv2s9AM=
+		tP4fSd7AMpLKI2mfHXuiIKpQJxk=
 		</data>
 		<key>Resources/foolgit_pkg/gui/window.py</key>
 		<data>
-		w142ul6Pf52v60s1SZoBXihlOyk=
+		2gEOG8lJdhPzXqcIqDwxA779jI4=
 		</data>
 		<key>Resources/foolgit_pkg/gui_launcher.py</key>
 		<data>
@@ -562,7 +562,7 @@
 		</data>
 		<key>Resources/foolgit_pkg/i18n.py</key>
 		<data>
-		lw50qI/MHZH73lBuhEE3Ba8+IZc=
+		Zp6ipUtEzm25BZcmqRlSyWQL3Kg=
 		</data>
 		<key>Resources/foolgit_pkg/presets.py</key>
 		<data>
@@ -2015,14 +2015,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			eqvQBw/0X6qh1BMR7v5x+3/SYw1U588OfxpMJ0M9qr8=
+			31BOD/cBMUdvRB7soCUm/7oXd9vpVN+iobV4pOxjsK0=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__init__.py</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			q6ISZ4JDqup3olVPeTWTtk3DqzSf7Gq7w2Z4N/65zwU=
+			SxLtx7Z2Xq3M9p9KEnp5kVvSQWKdP5tXdxdMlatbmO4=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__pycache__/__init__.cpython-311.pyc</key>
@@ -2043,7 +2043,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			g43VT2kskR1PpyeY7dwmbT4EFT0170XY82nP3VThSHU=
+			V4ZJhf+cDrp+2T+EzK63236S3WuLFOC6wWECFg155Kk=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__pycache__/cli.cpython-311.pyc</key>
@@ -2064,7 +2064,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			JDmnu2awuDIP3XLvpo13ieC41xvFBj/nMtUM6JB8SN4=
+			v6LLQMwNnTNe286JdYAel+gWL5Jns9UQYTJ/jhpnIHA=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__pycache__/cli_entry.cpython-311.pyc</key>
@@ -2127,7 +2127,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			ryyyOWNzpmuVpjNRuwlOuJb9RjKySSmsDtLgpZ6gy4Y=
+			Na0lRGjiLij+SxFuYM5o/DWyFb3RCsiVzlBD5Amc3Ew=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__pycache__/gui.cpython-311.pyc</key>
@@ -2169,7 +2169,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			vnUCv5IHkXIoVjOgmQNhVP6Q6xV7l8AziLrEEB7FoUQ=
+			AEVtdM8C9xxj950j+oDKI6yYAxLZ0swv1ioa7ccDs2U=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/__pycache__/presets.cpython-311.pyc</key>
@@ -2218,7 +2218,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			8jOt1epG9GhIIshPKxzAWw6T4DJnzE8Lgis6omnDFgU=
+			2FCSPOEKzuegD33X7zvXHBM4LG6mM9MnGTyjiocmHfQ=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/cli_entry.py</key>
@@ -2239,7 +2239,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			PnxJJulE2Hp6S9e0Y9tBYuz4I/LNiJbeWY7hDnmB9LE=
+			97wEkfvhwarMiBYuOcFOeknS5wc3O1LmDOvMbPyYQbE=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/__init__.py</key>
@@ -2260,42 +2260,42 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			pNA8ZyF3a02fAQk0wCveYBfnFATh9nLi5pV7Gz3379I=
+			/TVVV2flrWVeRvyq9P70uBuU3BnBXBEcCfv5cFgKg+w=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/__pycache__/theme.cpython-314.pyc</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			SUYpSvyvykeRQhsGI+8uE4uJjzKd13LnLQpu4y8jcgo=
+			XBzv0hVkUFpkzdJV66z0oZul2+K4gsrs6XGvMNSYwIE=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/__pycache__/window.cpython-314.pyc</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			4wFWVoynQ+9rXXbtlG/k1NFI8KBlzEi2fw47Uo9kddA=
+			mQjMRzQy3Hp6AtwNjdAyHUD8r97/1f+k13zIevHnUPI=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/dialogs.py</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			iNFhab2sqSvzsVIxxecv4+CUQBygYU9f8X7Ksgvl378=
+			OhiC7cbmurDoUaoSFY3mYbzT9OcVUR5CPMudtXwSVFc=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/theme.py</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			adPC3uw1RFmCZyguqkgNFEtsg3+APmZ9OmFGrEsOxDo=
+			tttXJQLVfkZAY1IlrIbW6mJF33Qek97gHmgGq75zLRM=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui/window.py</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			PP077WIS68RQ+Atc/8LXaavCTXIVZmgKKlWEDrhZTJs=
+			TYksrxLKrOSoOhB8TRc/VOJi7GSxH5ZZHQwdm/IW3JU=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/gui_launcher.py</key>
@@ -2309,7 +2309,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			OdoTkuPl/kfxYE4UqPQcMQrZxdpvQTbkbwvkdlE+mbc=
+			Aj6yZDaSB4/9kbk+EEP776s1FPJF0Ml0f2fdOM1hZRA=
 			</data>
 		</dict>
 		<key>Resources/foolgit_pkg/presets.py</key>

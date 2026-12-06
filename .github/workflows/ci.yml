@@ -69,5 +69,5 @@ jobs:
           name: FoolGit-macOS-Standalone
           path: |
             dist/FoolGit.app
-            dist/FoolGit-1.1.0-macOS.dmg
+            dist/FoolGit-1.2.0-macOS.dmg
             dist/foolgit

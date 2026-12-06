@@ -8,27 +8,27 @@ from PyQt6.QtWidgets import QDialog
 
 DARK_QSS = """
 QMainWindow, QWidget#MainWidget {
-    background-color: #121316;
+    background-color: #0E0F13;
     color: #F3F4F6;
-    font-family: Helvetica, Arial, sans-serif;
+    font-family: "Helvetica Neue", Helvetica, Arial;
 }
 
 QFrame.CardFrame {
-    background-color: #1C1D21;
-    border: 1px solid #2B2C32;
+    background-color: #191B22;
+    border: 1px solid #272A34;
     border-radius: 12px;
 }
 
 QFrame#ContextBar {
-    background-color: #18191D;
-    border: 1px solid #26272D;
+    background-color: #15171D;
+    border: 1px solid #242730;
     border-radius: 10px;
 }
 
 QPushButton#ToolButton {
-    background-color: #1C1D21;
+    background-color: #1A1C23;
     color: #9CA3AF;
-    border: 1px solid #2B2C32;
+    border: 1px solid #272A34;
     border-radius: 7px;
     padding: 4px 10px;
     font-size: 11.5px;
@@ -36,15 +36,55 @@ QPushButton#ToolButton {
 }
 
 QPushButton#ToolButton:hover {
-    background-color: #27282D;
+    background-color: #252832;
     color: #F3F4F6;
-    border-color: #3D3F47;
+    border-color: #3A3F4E;
 }
 
 QFrame.TerminalFrame {
-    background-color: #0A0A0C;
-    border: 1px solid #222328;
+    background-color: #0A0B0E;
+    border: 1px solid #20232C;
+    border-radius: 10px;
+}
+
+QProgressBar#SyncProgress {
+    background-color: #222530;
+    border: none;
+    border-radius: 2px;
+    max-height: 4px;
+    min-height: 4px;
+}
+
+QProgressBar#SyncProgress::chunk {
+    background-color: #10B981;
+    border-radius: 2px;
+}
+
+QToolTip {
+    background-color: #1F222B;
+    color: #F3F4F6;
+    border: 1px solid #323644;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+}
+
+QMenu {
+    background-color: #1C1D21;
+    color: #E5E7EB;
+    border: 1px solid #2E3038;
     border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 14px;
+    border-radius: 5px;
+}
+
+QMenu::item:selected {
+    background-color: #2A2D34;
+    color: #10B981;
 }
 
 QLabel {
@@ -473,3 +513,104 @@ def risk_dark_dialog(parent, title: str, message: str, can_ignore: bool = False)
     dlg.adjustSize()
     dlg.exec()
     return choice[0]
+
+
+def input_dark_dialog(parent, title: str, prompt: str, default_text: str = "", placeholder: str = ""):
+    """统一暗黑圆角文本输入框，替代原生 QInputDialog.getText。返回 (text, ok)。"""
+    from PyQt6.QtWidgets import QLineEdit, QPushButton
+    from foolgit_pkg.i18n import t
+
+    dlg, btn_row = _build_dark_modal(parent, title, prompt, min_width=440)
+    layout = dlg.layout()
+
+    edit = QLineEdit(default_text)
+    if placeholder:
+        edit.setPlaceholderText(placeholder)
+    edit.setStyleSheet(
+        "QLineEdit { background-color: #111318; border: 1px solid #2F3340; border-radius: 8px; "
+        "padding: 9px 12px; color: #F3F4F6; font-size: 13px; }"
+        "QLineEdit:focus { border: 1px solid #3B82F6; }"
+    )
+    layout.insertWidget(1, edit)
+
+    btn_cancel = QPushButton(t("gui_dark_confirm_no"))
+    btn_cancel.setFixedHeight(34)
+    btn_cancel.setStyleSheet(
+        "QPushButton { background-color: #2B2C32; color: #9CA3AF; border-radius: 8px; "
+        "font-size: 13px; padding: 0 18px; }"
+        "QPushButton:hover { background-color: #35363D; }"
+    )
+    btn_ok = QPushButton(t("gui_dark_confirm_yes"))
+    btn_ok.setFixedHeight(34)
+    btn_ok.setStyleSheet(
+        "QPushButton { background-color: #3B82F6; color: #fff; border-radius: 8px; "
+        "font-size: 13px; font-weight: bold; padding: 0 20px; }"
+        "QPushButton:hover { background-color: #2563EB; }"
+    )
+    btn_row.addWidget(btn_cancel)
+    btn_row.addWidget(btn_ok)
+
+    res = ["", False]
+
+    def _accept():
+        res[0] = edit.text()
+        res[1] = True
+        dlg.accept()
+
+    edit.returnPressed.connect(_accept)
+    btn_ok.clicked.connect(_accept)
+    btn_cancel.clicked.connect(dlg.reject)
+    edit.setFocus()
+    dlg.adjustSize()
+    dlg.exec()
+    return res[0], res[1]
+
+
+def select_dark_dialog(parent, title: str, prompt: str, items):
+    """统一暗黑圆角列表选择框，替代原生 QInputDialog.getItem。返回 (selected_text, ok)。"""
+    from PyQt6.QtWidgets import QListWidget, QPushButton
+    from foolgit_pkg.i18n import t
+
+    dlg, btn_row = _build_dark_modal(parent, title, prompt, min_width=480)
+    layout = dlg.layout()
+
+    lst = QListWidget()
+    lst.setMaximumHeight(220)
+    for item_text in items:
+        lst.addItem(item_text)
+    if lst.count() > 0:
+        lst.setCurrentRow(0)
+    layout.insertWidget(1, lst)
+
+    btn_cancel = QPushButton(t("gui_dark_confirm_no"))
+    btn_cancel.setFixedHeight(34)
+    btn_cancel.setStyleSheet(
+        "QPushButton { background-color: #2B2C32; color: #9CA3AF; border-radius: 8px; "
+        "font-size: 13px; padding: 0 18px; }"
+        "QPushButton:hover { background-color: #35363D; }"
+    )
+    btn_ok = QPushButton(t("gui_dark_confirm_yes"))
+    btn_ok.setFixedHeight(34)
+    btn_ok.setStyleSheet(
+        "QPushButton { background-color: #3B82F6; color: #fff; border-radius: 8px; "
+        "font-size: 13px; font-weight: bold; padding: 0 20px; }"
+        "QPushButton:hover { background-color: #2563EB; }"
+    )
+    btn_row.addWidget(btn_cancel)
+    btn_row.addWidget(btn_ok)
+
+    res = ["", False]
+
+    def _accept():
+        curr = lst.currentItem()
+        if curr:
+            res[0] = curr.text()
+            res[1] = True
+            dlg.accept()
+
+    lst.itemDoubleClicked.connect(lambda _it: _accept())
+    btn_ok.clicked.connect(_accept)
+    btn_cancel.clicked.connect(dlg.reject)
+    dlg.adjustSize()
+    dlg.exec()
+    return res[0], res[1]

@@ -8,7 +8,7 @@ from typing import Optional
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel,
+    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QPushButton, QScrollArea,
     QTextEdit, QLineEdit, QVBoxLayout, QWidget
 )
@@ -16,7 +16,10 @@ from PyQt6.QtWidgets import (
 from ..core import GitEngine, scan_multi_repos
 from ..i18n import t
 from ..presets import ALL_PRESET_IDS, get_preset_info
-from .theme import alert_dark_dialog, confirm_dark_dialog, create_dark_dialog, render_diff_html
+from .theme import (
+    alert_dark_dialog, confirm_dark_dialog, create_dark_dialog,
+    input_dark_dialog, render_diff_html, select_dark_dialog,
+)
 
 
 class DialogsMixin:
@@ -117,7 +120,7 @@ class DialogsMixin:
                 self.refresh_status()
 
         def do_amend():
-            new_msg, ok_input = QInputDialog.getText(
+            new_msg, ok_input = input_dark_dialog(
                 dialog, t("gui_amend_commit"), t("gui_amend_prompt")
             )
             if ok_input and new_msg.strip():
@@ -282,7 +285,7 @@ class DialogsMixin:
                 on_stash_selected()
 
         def do_save():
-            note, ok_in = QInputDialog.getText(dialog, "FoolGit", t("stash_note_prompt"))
+            note, ok_in = input_dark_dialog(dialog, "FoolGit", t("stash_note_prompt"))
             if not ok_in:
                 return
             _, msg = self.engine.stash_save(note.strip())
@@ -432,8 +435,8 @@ class DialogsMixin:
                 alert_dark_dialog(dialog, t("gui_branch_borrow_btn"), t("borrow_no_commits", branch=src_b))
                 return
             labels = [f"[{c['hash']}] {c['msg']} ({c['when']})" for c in commits]
-            chosen, ok_sel = QInputDialog.getItem(
-                dialog, t("gui_branch_borrow_btn"), t("borrow_pick_branch"), labels, 0, False
+            chosen, ok_sel = select_dark_dialog(
+                dialog, t("gui_branch_borrow_btn"), t("borrow_pick_branch"), labels
             )
             if ok_sel and chosen:
                 target_hash = commits[labels.index(chosen)]["hash"]
@@ -978,7 +981,7 @@ class DialogsMixin:
             h = _selected_hash()
             if not h:
                 return
-            bname, ok_in = QInputDialog.getText(
+            bname, ok_in = input_dark_dialog(
                 dialog, t("gui_history_viewer"), t("time_machine_branch_prompt", commit=h)
             )
             if ok_in and bname.strip():
@@ -1102,13 +1105,13 @@ class DialogsMixin:
         btn_add_cmd.setCursor(Qt.CursorShape.PointingHandCursor)
 
         def do_add_cmd():
-            name_text, ok1 = QInputDialog.getText(dialog, t("settings_opt_add_custom"), t("custom_name_prompt"))
+            name_text, ok1 = input_dark_dialog(dialog, t("settings_opt_add_custom"), t("custom_name_prompt"))
             if not ok1 or not name_text.strip():
                 return
-            cmd_text, ok2 = QInputDialog.getText(dialog, t("settings_opt_add_custom"), t("custom_cmd_prompt"))
+            cmd_text, ok2 = input_dark_dialog(dialog, t("settings_opt_add_custom"), t("custom_cmd_prompt"))
             if not ok2 or not cmd_text.strip():
                 return
-            desc_text, _ = QInputDialog.getText(dialog, t("settings_opt_add_custom"), t("custom_desc_prompt"))
+            desc_text, _ = input_dark_dialog(dialog, t("settings_opt_add_custom"), t("custom_desc_prompt"))
             self.config_mgr.add_custom_command(name_text.strip(), cmd_text.strip(), desc_text.strip() if desc_text else "")
             self._render_quick_actions()
             self.log(f"> {t('custom_added', name=name_text)}")
@@ -1125,8 +1128,8 @@ class DialogsMixin:
                 alert_dark_dialog(dialog, t("settings_title"), t("remove_custom_empty"))
                 return
             labels = [f"{c['name']} ({c['cmd']})" for c in cmds]
-            chosen_label, ok_sel = QInputDialog.getItem(
-                dialog, t("settings_opt_remove_custom"), t("remove_custom_title"), labels, 0, False
+            chosen_label, ok_sel = select_dark_dialog(
+                dialog, t("settings_opt_remove_custom"), t("remove_custom_title"), labels
             )
             if ok_sel and chosen_label:
                 target_cmd = cmds[labels.index(chosen_label)]

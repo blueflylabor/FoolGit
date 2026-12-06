@@ -37,7 +37,7 @@ Most developers use only a small subset of Git commands daily: saving work, pull
 ### PyQt6 Desktop GUI (Programmer Dark/Gray Theme)
 ```
 ┌─────────────────────────────────────────────────────────┐
-│ ⚡ FoolGit   v1.1.0                  [Language: English]│
+│ ⚡ FoolGit   v1.2.0                  [Language: English]│
 │ 📁 my-project               [main ▾] [+]                │
 │ [✨ Clean, nothing to commit]                           │
 ├─────────────────────────────────────────────────────────┤

@@ -550,6 +550,17 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "switch_auto_locker_prompt": "Use Auto-Locker to temporarily lock your edits, switch branch, and restore them automatically?",
         "switch_auto_locker_cli_prompt": "Use Auto-Locker (lock edits -> switch -> restore)? (y/n): ",
         "gui_changes_strip_hint": "Changed files (uncheck to keep local, double-click to preview diff):",
+        "gui_toggle_all_files": "Toggle All",
+        "gui_welcome_title": "Welcome to FoolGit",
+        "gui_welcome_pick_msg": "No recent Git project was found. Would you like to choose a project folder to open?",
+        "gui_clone_menu_action": "Clone Repository from URL...",
+        "gui_clone_dest_prompt": "Choose parent folder to clone into:",
+        "gui_log_title": "ACTIVITY LOG",
+        "gui_log_clear": "Clear",
+        "gui_log_hide": "Hide",
+        "gui_log_show": "Show",
+        "cli_quick_tips": "Tips: [Enter] Sync  [p] Pull  [d] Diff  [h] History  [f] File  [u] Undo  [b] Branch",
+        "settings_opt_doctor": " [6] 🩺 Run Repo Health Check (Doctor)",
     },
 
     # ─────────────────────────────────────────────────────────────
@@ -1094,6 +1105,17 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "switch_auto_locker_prompt": "是否启用「自动储物柜」：暂存当前修改 ➔ 切换分支 ➔ 自动恢复您的修改？",
         "switch_auto_locker_cli_prompt": "是否启用自动储物柜切换（暂存 -> 切分支 -> 恢复）？(y/n): ",
         "gui_changes_strip_hint": "本次改动文件（取消勾选可暂不提交，双击预览差异）：",
+        "gui_toggle_all_files": "全选 / 取消",
+        "gui_welcome_title": "欢迎使用 FoolGit",
+        "gui_welcome_pick_msg": "尚未打开过 Git 项目。是否现在选择一个本地项目文件夹？",
+        "gui_clone_menu_action": "从远程仓库地址克隆...",
+        "gui_clone_dest_prompt": "请选择要克隆到的本地目录：",
+        "gui_log_title": "活动日志",
+        "gui_log_clear": "清空",
+        "gui_log_hide": "收起",
+        "gui_log_show": "展开",
+        "cli_quick_tips": "捷径：[回车] 一键同步  [p] 拉取  [d] 差异  [h] 历史  [f] 单文件  [u] 后悔药  [b] 分支",
+        "settings_opt_doctor": " [6] 🩺 运行仓库健康体检 (Doctor)",
     }
 }
 

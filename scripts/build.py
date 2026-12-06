@@ -105,7 +105,7 @@ def build_dmg():
         print("⚠️ DMG creation is only supported on macOS.")
         return
     print("\n💿 Packaging macOS DMG installer...")
-    dmg_out = PROJECT_ROOT / "dist" / "FoolGit-1.1.0-macOS.dmg"
+    dmg_out = PROJECT_ROOT / "dist" / "FoolGit-1.2.0-macOS.dmg"
     staging = PROJECT_ROOT / "dist" / "dmg_staging"
     
     if staging.exists():

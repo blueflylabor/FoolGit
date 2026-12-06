@@ -9,21 +9,21 @@ import webbrowser
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPixmap
+from PyQt6.QtGui import QColor, QFont, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMenu, QPushButton, QTextEdit, QVBoxLayout, QWidget
+    QApplication, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMainWindow, QMenu, QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget
 )
 
 from .. import __version__
 from ..config import ConfigManager
-from ..core import GitEngine, is_git_repo, parse_custom_git_args, run_git
+from ..core import GitEngine, clone_repo, is_git_repo, parse_custom_git_args, resolve_startup_repo, run_git
 from ..i18n import get_language, t
 from .dialogs import DialogsMixin
 from .theme import (
     DARK_QSS, alert_dark_dialog, confirm_dark_dialog, create_app_icon,
-    create_dark_dialog, get_logo_path, render_diff_html, risk_dark_dialog,
+    create_dark_dialog, get_logo_path, input_dark_dialog, render_diff_html, risk_dark_dialog,
 )
 
 
@@ -46,12 +46,15 @@ class GitTaskThread(QThread):
 class FoolGitMainWindow(QMainWindow, DialogsMixin):
     """FoolGit 极简暗黑桌面主窗体"""
 
-    def __init__(self, target_dir: str = "."):
+    def __init__(self, target_dir: str = ".", config_mgr=None):
         super().__init__()
         self.target_dir = target_dir
-        self.config_mgr = ConfigManager()
+        self.config_mgr = config_mgr if config_mgr is not None else ConfigManager()
 
-        if not is_git_repo(self.target_dir):
+        resolved = resolve_startup_repo(self.target_dir, self.config_mgr.get_recent_repos())
+        if resolved:
+            self.target_dir = resolved
+        elif not is_git_repo(self.target_dir):
             self._handle_non_git_repo()
 
         self.engine = GitEngine(self.target_dir)
@@ -61,6 +64,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.setWindowIcon(create_app_icon())
 
         self._setup_ui()
+        self._setup_shortcuts()
         self.config_mgr.add_recent_repo(self.engine.repo_path)
         self.refresh_status()
         self._render_quick_actions()
@@ -212,6 +216,11 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         # ─────────────────────────────────────────────────────
         sync_card = QFrame()
         sync_card.setProperty("class", "CardFrame")
+        shadow = QGraphicsDropShadowEffect(sync_card)
+        shadow.setBlurRadius(24)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 110))
+        sync_card.setGraphicsEffect(shadow)
         sync_layout = QVBoxLayout(sync_card)
         sync_layout.setContentsMargins(16, 14, 16, 14)
         sync_layout.setSpacing(10)
@@ -246,16 +255,34 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         commit_row.addWidget(self.btn_auto_msg)
         sync_layout.addLayout(commit_row)
 
+        self.changes_hdr_widget = QWidget()
+        ch_hdr_layout = QHBoxLayout(self.changes_hdr_widget)
+        ch_hdr_layout.setContentsMargins(0, 0, 0, 0)
         self.lbl_changes_hint = QLabel(t("gui_changes_strip_hint"))
         self.lbl_changes_hint.setProperty("class", "Muted")
-        self.lbl_changes_hint.hide()
-        sync_layout.addWidget(self.lbl_changes_hint)
+        ch_hdr_layout.addWidget(self.lbl_changes_hint, stretch=1)
+        self.btn_toggle_all_files = QPushButton(t("gui_toggle_all_files"))
+        self.btn_toggle_all_files.setObjectName("ToolButton")
+        self.btn_toggle_all_files.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_all_files.clicked.connect(self._toggle_all_changed_files)
+        ch_hdr_layout.addWidget(self.btn_toggle_all_files)
+        self.changes_hdr_widget.hide()
+        sync_layout.addWidget(self.changes_hdr_widget)
 
         self.changed_files_list = QListWidget()
         self.changed_files_list.setMaximumHeight(104)
+        self.changed_files_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.changed_files_list.customContextMenuRequested.connect(self._show_changed_file_menu)
         self.changed_files_list.itemDoubleClicked.connect(self._preview_changed_file_item)
         self.changed_files_list.hide()
         sync_layout.addWidget(self.changed_files_list)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("SyncProgress")
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.hide()
+        sync_layout.addWidget(self.progress_bar)
 
         self.btn_sync = QPushButton("🚀  " + t("preset_sync_name"))
         self.btn_sync.setObjectName("SyncButton")
@@ -278,12 +305,33 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         root_layout.addWidget(self.grid_widget)
 
         # ─────────────────────────────────────────────────────
-        # 4. 底部活动日志
+        # 4. 底部活动日志（带清空与折叠控制栏）
         # ─────────────────────────────────────────────────────
         term_frame = QFrame()
         term_frame.setProperty("class", "TerminalFrame")
         term_layout = QVBoxLayout(term_frame)
-        term_layout.setContentsMargins(8, 6, 8, 6)
+        term_layout.setContentsMargins(10, 8, 10, 8)
+        term_layout.setSpacing(4)
+
+        log_hdr = QHBoxLayout()
+        log_hdr.setSpacing(6)
+        self.lbl_log_title = QLabel(t("gui_log_title"))
+        self.lbl_log_title.setProperty("class", "SectionTitle")
+        log_hdr.addWidget(self.lbl_log_title)
+        log_hdr.addStretch()
+
+        self.btn_log_clear = QPushButton(t("gui_log_clear"))
+        self.btn_log_clear.setObjectName("ToolButton")
+        self.btn_log_clear.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_log_clear.clicked.connect(lambda: self.txt_console.clear())
+        log_hdr.addWidget(self.btn_log_clear)
+
+        self.btn_log_toggle = QPushButton(t("gui_log_hide"))
+        self.btn_log_toggle.setObjectName("ToolButton")
+        self.btn_log_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_log_toggle.clicked.connect(self._toggle_console_visibility)
+        log_hdr.addWidget(self.btn_log_toggle)
+        term_layout.addLayout(log_hdr)
 
         self.txt_console = QTextEdit()
         self.txt_console.setObjectName("LogConsole")
@@ -418,15 +466,17 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             self.conflict_banner.hide()
 
     def _run_in_background(self, task_func, on_finished=None):
-        """后台异步运行任务，锁定同步按钮防连点"""
+        """后台异步运行任务，锁定同步按钮并展示进度条"""
         self.btn_sync.setEnabled(False)
         self.btn_sync.setText(t("gui_syncing_btn"))
         self.btn_refresh.setEnabled(False)
+        self.progress_bar.show()
         self.worker = GitTaskThread(task_func)
 
         def handle_done(ok, logs):
             for l in logs:
                 self.log(l)
+            self.progress_bar.hide()
             self.btn_sync.setEnabled(True)
             self.btn_sync.setText("🚀  " + t("preset_sync_name"))
             self.btn_refresh.setEnabled(True)
@@ -467,11 +517,6 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         """弹出最近仓库快速切换菜单 + 浏览文件夹"""
         recent = self.config_mgr.get_recent_repos()
         menu = QMenu(self)
-        menu.setStyleSheet(
-            "QMenu { background-color: #1C1D21; color: #E5E7EB; border: 1px solid #2E3038; border-radius: 6px; padding: 4px; }"
-            "QMenu::item { padding: 6px 14px; border-radius: 4px; }"
-            "QMenu::item:selected { background-color: #2A2D34; color: #10B981; }"
-        )
         if recent:
             header_act = menu.addAction(t("gui_recent_section"))
             header_act.setEnabled(False)
@@ -481,6 +526,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             menu.addSeparator()
 
         browse_act = menu.addAction("🔍  " + t("gui_browse_folder"))
+        clone_act = menu.addAction("📥  " + t("gui_clone_menu_action"))
 
         def do_browse():
             chosen_dir = QFileDialog.getExistingDirectory(
@@ -489,7 +535,34 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             if chosen_dir:
                 self._switch_to_repo_path(chosen_dir)
 
+        def do_clone():
+            url, ok_u = input_dark_dialog(
+                self, t("gui_clone_menu_action"), t("clone_url_prompt"),
+                placeholder="https://github.com/user/repo.git",
+            )
+            if not ok_u or not url.strip():
+                return
+            parent_dir = QFileDialog.getExistingDirectory(
+                self, t("gui_clone_dest_prompt"), str(Path(self.engine.repo_path).parent)
+            )
+            if not parent_dir:
+                return
+            repo_folder = Path(url.strip().rstrip("/").removesuffix(".git")).name
+            dest_path = str(Path(parent_dir) / repo_folder)
+            self.log(f"> {t('cloning_msg', url=url.strip())}")
+
+            def clone_job():
+                ok_c, msg_c = clone_repo(url.strip(), dest=dest_path, cwd=parent_dir)
+                return ok_c, [msg_c]
+
+            def on_cloned(ok_c):
+                if ok_c and is_git_repo(dest_path):
+                    self._switch_to_repo_path(dest_path)
+
+            self._run_in_background(clone_job, on_cloned)
+
         browse_act.triggered.connect(do_browse)
+        clone_act.triggered.connect(do_clone)
         menu.exec(self.btn_repo_switch.mapToGlobal(self.btn_repo_switch.rect().bottomLeft()))
 
     def _check_remote_freshness_async(self):
@@ -527,10 +600,14 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.txt_commit.setPlaceholderText(t("gui_commit_placeholder"))
         self.btn_auto_msg.setText(t("gui_auto_msg_chip"))
         self.lbl_changes_hint.setText(t("gui_changes_strip_hint"))
+        self.btn_toggle_all_files.setText(t("gui_toggle_all_files"))
         self.btn_conflict_rescue.setText("🚑  " + t("gui_conflict_rescue"))
         self.btn_sync.setText("🚀  " + t("preset_sync_name"))
         self.lbl_act_section.setText(t("gui_quick_actions").upper())
         self.btn_settings.setText("⚙️ " + t("settings_btn"))
+        self.lbl_log_title.setText(t("gui_log_title"))
+        self.btn_log_clear.setText(t("gui_log_clear"))
+        self.btn_log_toggle.setText(t("gui_log_show") if self.txt_console.isHidden() else t("gui_log_hide"))
         self._render_quick_actions()
         self.refresh_status()
 
@@ -542,10 +619,10 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         has_id, _, _ = self.engine.check_git_identity()
         if has_id:
             return True
-        name, ok1 = QInputDialog.getText(self, t("identity_missing_title"), t("identity_name_prompt"))
+        name, ok1 = input_dark_dialog(self, t("identity_missing_title"), t("identity_name_prompt"))
         if not ok1 or not name.strip():
             return False
-        email, ok2 = QInputDialog.getText(self, t("identity_missing_title"), t("identity_email_prompt"))
+        email, ok2 = input_dark_dialog(self, t("identity_missing_title"), t("identity_email_prompt"))
         if not ok2 or not email.strip():
             return False
         ok_save, msg = self.engine.set_git_identity(name, email)
@@ -641,12 +718,31 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
         self._run_in_background(job)
 
+    def _setup_shortcuts(self):
+        """注册常用桌面快捷键（刷新 / 同步 / 切换语言）"""
+        QShortcut(QKeySequence("Ctrl+R"), self, self.refresh_status)
+        QShortcut(QKeySequence("F5"), self, self.refresh_status)
+        QShortcut(QKeySequence("Ctrl+Return"), self, self._action_sync)
+        QShortcut(QKeySequence("Ctrl+L"), self, self._toggle_language)
+
+    def _toggle_all_changed_files(self):
+        """一键全选 / 取消全选改动文件"""
+        if self.changed_files_list.count() == 0:
+            return
+        any_unchecked = any(
+            self.changed_files_list.item(i).checkState() == Qt.CheckState.Unchecked
+            for i in range(self.changed_files_list.count())
+        )
+        new_state = Qt.CheckState.Checked if any_unchecked else Qt.CheckState.Unchecked
+        for i in range(self.changed_files_list.count()):
+            self.changed_files_list.item(i).setCheckState(new_state)
+
     def _refresh_changed_files_strip(self, info: dict):
         """更新主界面极简改动文件勾选条（工作区干净时自动隐藏）"""
         unchecked = set(self._get_unchecked_paths())
         self.changed_files_list.clear()
         if info["is_clean"]:
-            self.lbl_changes_hint.hide()
+            self.changes_hdr_widget.hide()
             self.changed_files_list.hide()
             return
 
@@ -668,8 +764,42 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             item.setForeground(QColor(color_hex))
             self.changed_files_list.addItem(item)
 
-        self.lbl_changes_hint.show()
+        self.changes_hdr_widget.show()
         self.changed_files_list.show()
+
+    def _toggle_console_visibility(self):
+        """折叠/展开底部终端活动日志"""
+        if self.txt_console.isHidden():
+            self.txt_console.show()
+            self.btn_log_toggle.setText(t("gui_log_hide"))
+        else:
+            self.txt_console.hide()
+            self.btn_log_toggle.setText(t("gui_log_show"))
+
+    def _show_changed_file_menu(self, pos):
+        """右键单文件快捷菜单：预览差异 / 加入 .gitignore / 丢弃此文件修改"""
+        item = self.changed_files_list.itemAt(pos)
+        if not item:
+            return
+        fpath = item.data(Qt.ItemDataRole.UserRole)
+        if not fpath:
+            return
+        menu = QMenu(self)
+        act_diff = menu.addAction("🔍  " + t("quick_file_opt_diff"))
+        act_ign = menu.addAction("🚫  " + t("quick_file_opt_ignore"))
+        act_disc = menu.addAction("🗑️  " + t("quick_file_opt_discard"))
+        chosen = menu.exec(self.changed_files_list.mapToGlobal(pos))
+        if chosen == act_diff:
+            self._preview_changed_file_item(item)
+        elif chosen == act_ign:
+            _, msg = self.engine.append_to_gitignore(fpath)
+            self.log(f"> {msg}")
+            self.refresh_status()
+        elif chosen == act_disc:
+            if confirm_dark_dialog(self, "FoolGit", t("discard_file_confirm", target=fpath)):
+                _, msg = self.engine.undo_action("discard_file", target=fpath)
+                self.log(f"> {msg}")
+                self.refresh_status()
 
     def _preview_changed_file_item(self, item: QListWidgetItem):
         fpath = item.data(Qt.ItemDataRole.UserRole) if item else None
@@ -703,13 +833,25 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.refresh_status()
 
     def _action_new_branch(self):
-        text, ok = QInputDialog.getText(self, t("gui_branch_create_btn"), t("new_branch_prompt"))
+        text, ok = input_dark_dialog(self, t("gui_branch_create_btn"), t("new_branch_prompt"))
         if ok and text.strip():
             _, b_msg = self.engine.create_and_switch_branch(text.strip())
             self.log(f"> {b_msg}")
             self.refresh_status()
 
     def _handle_non_git_repo(self):
+        try:
+            is_system_root = Path(self.target_dir).resolve() in (Path("/"), Path.home())
+        except OSError:
+            is_system_root = True
+
+        if is_system_root:
+            if confirm_dark_dialog(self, t("gui_welcome_title"), t("gui_welcome_pick_msg"), danger=False):
+                chosen = QFileDialog.getExistingDirectory(self, t("gui_browse_folder"), str(Path.home()))
+                if chosen:
+                    self.target_dir = chosen
+            return
+
         if confirm_dark_dialog(self, "FoolGit", t("non_git_gui_prompt"), danger=False):
             res = run_git(["init"], cwd=self.target_dir)
             if res.success:
@@ -722,7 +864,7 @@ def launch_gui(target_dir: str = "."):
     """启动 PyQt6 极简图形应用"""
     os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
     app = QApplication(sys.argv)
-    app.setFont(QFont("Helvetica", 12))
+    app.setFont(QFont("Helvetica Neue" if sys.platform == "darwin" else "Helvetica", 12))
     app.setStyleSheet(DARK_QSS)
 
     window = FoolGitMainWindow(target_dir=target_dir)

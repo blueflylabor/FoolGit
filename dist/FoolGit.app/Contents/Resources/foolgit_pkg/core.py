@@ -86,6 +86,23 @@ def is_git_repo(path: str = ".") -> bool:
     return get_repo_root(path) is not None
 
 
+def resolve_startup_repo(target_dir: str, recent_repos: List[str]) -> Optional[str]:
+    """解析启动目标目录：若当前目录非仓库（如 macOS 访达以 / 启动），自动回退到最近的有效 Git 仓库"""
+    if is_git_repo(target_dir):
+        root = get_repo_root(target_dir)
+        return str(root) if root else target_dir
+    try:
+        resolved = Path(target_dir).resolve()
+    except OSError:
+        resolved = None
+    if target_dir == "." or resolved in (Path("/"), Path.home()):
+        for rp in recent_repos:
+            if rp and is_git_repo(rp):
+                root = get_repo_root(rp)
+                return str(root) if root else rp
+    return None
+
+
 def clone_repo(url: str, dest: Optional[str] = None, cwd: str = ".") -> Tuple[bool, str]:
     """带超时保护与鉴权人话诊断的安全克隆"""
     url = url.strip()

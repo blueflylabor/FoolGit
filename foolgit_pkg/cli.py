@@ -3,15 +3,81 @@ FoolGit 终端交互 UI (CLI)
 纯净多语言支持：英文模式 100% 英文，中文模式 100% 中文，杜绝中英文混杂。
 """
 
+import re
 import sys
+import threading
+import time
+import unicodedata
 import webbrowser
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from .core import GitEngine, is_git_repo, scan_multi_repos, run_git, parse_custom_git_args
+from .core import GitEngine, clone_repo, is_git_repo, scan_multi_repos, run_git, parse_custom_git_args
 from .config import ConfigManager
 from .presets import get_preset_info, ALL_PRESET_IDS
 from .i18n import t, get_language
+
+_ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+
+
+def display_width(text: str) -> int:
+    """计算终端真实显示列宽（自动忽略 ANSI 转义序列，宽字符/CJK/Emoji 计 2 列）"""
+    plain = _ANSI_RE.sub("", text)
+    width = 0
+    for ch in plain:
+        if unicodedata.combining(ch):
+            continue
+        eaw = unicodedata.east_asian_width(ch)
+        if eaw in ("W", "F") or ord(ch) >= 0x1F300 or (0x2600 <= ord(ch) <= 0x27BF):
+            width += 2
+        else:
+            width += 1
+    return width
+
+
+def pad_to_width(text: str, target_width: int) -> str:
+    """按终端视觉列宽右侧补齐空格（完美兼容中文与 ANSI 彩色代码）"""
+    cur = display_width(text)
+    if cur >= target_width:
+        return text
+    return text + (" " * (target_width - cur))
+
+
+def draw_box(lines: List[str], color: str = "\033[36m", min_inner: int = 62) -> None:
+    """绘制左右边框严格对齐的圆角/双线终端卡片"""
+    inner = max(min_inner, *(display_width(ln) + 2 for ln in lines))
+    print(c("┏" + "━" * inner + "┓", color))
+    for ln in lines:
+        print(c("┃", color) + pad_to_width(ln, inner) + c("┃", color))
+    print(c("┗" + "━" * inner + "┛", color))
+
+
+def run_with_spinner(label: str, fn):
+    """在交互式终端中显示平滑动画加载器执行耗时任务（非 TTY 自动退化为单行提示）"""
+    if not sys.stdout.isatty():
+        print(label)
+        return fn()
+    done = threading.Event()
+    frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+    def _spin():
+        i = 0
+        while not done.is_set():
+            ch = frames[i % len(frames)]
+            sys.stdout.write(f"\r{CYAN}{ch}{RESET} {label}")
+            sys.stdout.flush()
+            i += 1
+            done.wait(0.08)
+        sys.stdout.write("\r" + " " * (display_width(label) + 6) + "\r")
+        sys.stdout.flush()
+
+    th = threading.Thread(target=_spin, daemon=True)
+    th.start()
+    try:
+        return fn()
+    finally:
+        done.set()
+        th.join(timeout=0.5)
 
 # 终端 ANSI 颜色常量
 RESET = "\033[0m"
@@ -84,13 +150,9 @@ class FoolGitCLI:
             sync_status = c(t("no_upstream"), GRAY)
 
         title_text = t("app_title")
-        print(c("┏" + "━" * 62 + "┓", CYAN))
-        print(c("┃", CYAN) + f"  {BOLD}{title_text}{RESET}".ljust(70) + c("┃", CYAN))
         header_line = f"  📁 {t('repo_label')}: {c(repo_name, BOLD)}   🌿 {t('branch_label')}: {c(branch + oid_suffix, GREEN)}"
-        print(c("┃", CYAN) + header_line.ljust(70) + c("┃", CYAN))
         status_line = f"  ⚡ {t('status_label')}: {clean_status}{sync_status}"
-        print(c("┃", CYAN) + status_line.ljust(78) + c("┃", CYAN))
-        print(c("┗" + "━" * 62 + "┛", CYAN))
+        draw_box([f"  {BOLD}{title_text}{RESET}", header_line, status_line], color=CYAN, min_inner=64)
         conflicts = info.get("conflicts") or []
         if conflicts:
             print(f" {c('🚑 ' + t('conflict_banner_cli', count=len(conflicts)), BOLD + RED)}")
@@ -167,6 +229,7 @@ class FoolGitCLI:
             print(f" {c('[r]', BOLD + CYAN)} {BOLD}{t('recent_repos_opt').replace('[r] ', '')}{RESET}")
             print(f" {c('[+]', BOLD + YELLOW)} {BOLD}{t('settings_title')}{RESET}")
             print(f" {c('[q]', BOLD + RED)} {BOLD}{t('menu_quit')}{RESET}")
+            print(f" {c(t('cli_quick_tips'), DIM)}")
             print()
 
             choice = input(f"{BOLD}{t('prompt_choice')}{RESET}").strip()
@@ -191,7 +254,7 @@ class FoolGitCLI:
                 continue
 
             if choice == "+":
-                self._menu_manage_features()
+                self._menu_manage_features(engine)
                 continue
 
             if choice.lower() == "f":
@@ -342,10 +405,13 @@ class FoolGitCLI:
             if excl_input:
                 exclude_paths = [p.strip() for p in excl_input.split(",") if p.strip()]
 
-        print(f"\n{t('syncing')}")
-        success, logs = engine.one_click_sync(
-            custom_msg if custom_msg else None,
-            exclude_paths=exclude_paths if exclude_paths else None
+        print()
+        success, logs = run_with_spinner(
+            t("syncing"),
+            lambda: engine.one_click_sync(
+                custom_msg if custom_msg else None,
+                exclude_paths=exclude_paths if exclude_paths else None,
+            ),
         )
 
         print()
@@ -930,8 +996,7 @@ class FoolGitCLI:
                 ok, msg = engine.set_remote_origin(new_url)
                 print(c(msg, GREEN if ok else RED))
         elif sub == "3":
-            print(t("remote_testing"))
-            ok, msg = engine.test_remote_connection()
+            ok, msg = run_with_spinner(t("remote_testing"), engine.test_remote_connection)
             print(c(msg, GREEN if ok else RED))
         elif sub == "4":
             web_url = engine.get_remote_web_url()
@@ -1002,7 +1067,7 @@ class FoolGitCLI:
             return True
         return False
 
-    def _menu_manage_features(self):
+    def _menu_manage_features(self, engine: Optional[GitEngine] = None):
         """设置主菜单"""
         while True:
             print()
@@ -1014,6 +1079,8 @@ class FoolGitCLI:
             print(f" {t('settings_opt_remove_custom')}")
             print(f" {t('settings_opt_lang')}")
             print(f" {t('settings_opt_reset')}")
+            if engine is not None:
+                print(f" {t('settings_opt_doctor')}")
             print(f" {t('back_to_main')}")
             print()
 
@@ -1034,6 +1101,14 @@ class FoolGitCLI:
                     self.config_mgr.reset_to_defaults()
                     print(c(t("reset_done"), GREEN))
                     prompt_press_enter()
+            elif sub == "6" and engine is not None:
+                checks = run_with_spinner(t("doctor_btn"), lambda: engine.run_doctor(check_remote=True))
+                icons = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
+                print()
+                for chk in checks:
+                    col = GREEN if chk["status"] == "ok" else (YELLOW if chk["status"] == "warn" else RED)
+                    print(f"  {icons.get(chk['status'], '•')} {c(chk['label'], col)}")
+                prompt_press_enter()
 
     def _menu_switch_language(self):
         """语言切换"""
@@ -1146,9 +1221,7 @@ class FoolGitCLI:
             print(c(t("non_git_sub_found", count=len(repos)), CYAN))
             self._handle_multi_repo_view(repos)
         else:
-            print(c("┏" + "━" * 58 + "┓", YELLOW))
-            print(c("┃", YELLOW) + f"  {BOLD}{t('non_git_title')}{RESET}".ljust(66) + c("┃", YELLOW))
-            print(c("┗" + "━" * 58 + "┛", YELLOW))
+            draw_box([f"  {BOLD}{t('non_git_title')}{RESET}"], color=YELLOW, min_inner=58)
             print()
             print(f" {t('init_repo_opt')}")
             print(f" {t('clone_repo_opt')}")
@@ -1166,17 +1239,32 @@ class FoolGitCLI:
             elif c_input == "2":
                 url = input(t("clone_url_prompt")).strip()
                 if url:
-                    print(t("cloning_msg", url=url))
-                    cres = run_git(["clone", url], cwd=self.target_dir)
-                    if cres.success:
-                        print(c(t("clone_ok_msg"), GREEN))
-                    else:
-                        print(c(t("clone_fail_msg", error=cres.stderr), RED))
+                    ok_c, msg_c = run_with_spinner(
+                        t("cloning_msg", url=url),
+                        lambda: clone_repo(url, cwd=self.target_dir),
+                    )
+                    print(c(msg_c, GREEN if ok_c else RED))
                 prompt_press_enter()
+
+    def _sync_repo_batch(self, selected_repos: List[Dict[str, Any]]):
+        """批量同步多仓库列表（共享循环，消除重复逻辑）"""
+        succ, fail = 0, 0
+        for r in selected_repos:
+            print(f"\n▸ Repo: {BOLD}{r['name']}{RESET}")
+            eng = GitEngine(r["path"])
+            ok, logs = eng.one_click_sync()
+            for ln in logs:
+                print(f"  {ln}")
+            if ok:
+                succ += 1
+            else:
+                fail += 1
+        print(c(f"\n{t('multi_sync_summary', succ=succ, fail=fail)}", GREEN if fail == 0 else YELLOW))
+        prompt_press_enter()
 
     def _handle_multi_repo_view(self, repos: Optional[List[Dict[str, Any]]] = None):
         if repos is None:
-            repos = scan_multi_repos(self.target_dir)
+            repos = run_with_spinner("Scanning repositories...", lambda: scan_multi_repos(self.target_dir))
 
         if not repos:
             print(c(t("no_repos_found"), YELLOW))
@@ -1189,7 +1277,7 @@ class FoolGitCLI:
             st_text = c(t("sync_up_to_date"), GREEN) if r["is_clean"] and r["ahead"] == 0 else c(t("dirty_status", count=r["total_changes"]), YELLOW)
             ahead_str = f" ↑{r['ahead']}" if r["ahead"] > 0 else ""
             behind_str = f" ↓{r['behind']}" if r["behind"] > 0 else ""
-            print(f" [{idx}] {BOLD}{r['name']:<20}{RESET} {c(r['branch'], CYAN):<12} {st_text}{ahead_str}{behind_str}")
+            print(f" [{idx}] {pad_to_width(BOLD + r['name'] + RESET, 22)} {pad_to_width(c(r['branch'], CYAN), 14)} {st_text}{ahead_str}{behind_str}")
 
         print("\n" + t("multi_opt_enter"))
         print(t("multi_opt_all"))
@@ -1202,19 +1290,7 @@ class FoolGitCLI:
             return
         elif choice.lower() == "a":
             print(c(f"\n🚀 {t('multi_syncing', count=len(repos))}", BOLD + CYAN))
-            succ, fail = 0, 0
-            for r in repos:
-                print(f"\n▸ Repo: {BOLD}{r['name']}{RESET}")
-                eng = GitEngine(r["path"])
-                ok, logs = eng.one_click_sync()
-                for l in logs:
-                    print(f"  {l}")
-                if ok:
-                    succ += 1
-                else:
-                    fail += 1
-            print(c(f"\n{t('multi_sync_summary', succ=succ, fail=fail)}", GREEN if fail == 0 else YELLOW))
-            prompt_press_enter()
+            self._sync_repo_batch(repos)
         elif choice.isdigit():
             idx = int(choice)
             if 1 <= idx <= len(repos):
@@ -1224,7 +1300,6 @@ class FoolGitCLI:
                 print(c(t("out_of_range", choice=choice), RED))
                 prompt_press_enter()
         elif "," in choice:
-            # Comma-separated selection: sync specific repos
             indices = []
             for part in choice.split(","):
                 part = part.strip()
@@ -1238,16 +1313,4 @@ class FoolGitCLI:
                 return
             selected = [repos[i] for i in indices]
             print(c(f"\n🚀 {t('multi_syncing_selected', count=len(selected))}", BOLD + CYAN))
-            succ, fail = 0, 0
-            for r in selected:
-                print(f"\n▸ Repo: {BOLD}{r['name']}{RESET}")
-                eng = GitEngine(r["path"])
-                ok, logs = eng.one_click_sync()
-                for ln in logs:
-                    print(f"  {ln}")
-                if ok:
-                    succ += 1
-                else:
-                    fail += 1
-            print(c(f"\n{t('multi_sync_summary', succ=succ, fail=fail)}", GREEN if fail == 0 else YELLOW))
-            prompt_press_enter()
+            self._sync_repo_batch(selected)

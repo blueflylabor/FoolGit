@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="foolgit",
-    version="1.1.0",
+    version="1.2.0",
     description="A minimalist, foolproof, and customizable Git assistant with CLI & PyQt6 Dark GUI.",
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",

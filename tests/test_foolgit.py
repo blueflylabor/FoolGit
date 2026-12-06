@@ -658,6 +658,33 @@ class TestSprintC(unittest.TestCase):
             self.assertTrue((root / "foolgit_pkg" / "assets" / f"{variant}.png").is_file())
         self.assertIn("gui_toggle_all_files", TRANSLATIONS["en"])
         self.assertIn("gui_toggle_all_files", TRANSLATIONS["zh"])
+        self.assertIn("gui_welcome_title", TRANSLATIONS["en"])
+        self.assertIn("gui_welcome_title", TRANSLATIONS["zh"])
+        self.assertIn("gui_welcome_pick_msg", TRANSLATIONS["en"])
+        self.assertIn("gui_welcome_pick_msg", TRANSLATIONS["zh"])
+        for k in (
+            "gui_clone_menu_action", "gui_clone_dest_prompt",
+            "gui_log_title", "gui_log_clear", "gui_log_hide", "gui_log_show",
+            "cli_quick_tips", "settings_opt_doctor",
+        ):
+            self.assertIn(k, TRANSLATIONS["en"])
+            self.assertIn(k, TRANSLATIONS["zh"])
+
+    def test_cli_display_width_cjk_and_ansi(self):
+        """display_width 与 pad_to_width 正确处理 ANSI 转义序列与中文宽字符对齐"""
+        from foolgit_pkg.cli import display_width, pad_to_width
+        colored = "\033[32m中文AB\033[0m"
+        self.assertEqual(display_width(colored), 6)
+        padded = pad_to_width(colored, 10)
+        self.assertEqual(display_width(padded), 10)
+
+    def test_resolve_startup_repo_fallback_from_root(self):
+        """resolve_startup_repo 在访达以 / 启动时自动回退到最近有效仓库"""
+        from foolgit_pkg.core import resolve_startup_repo
+        resolved = resolve_startup_repo("/", ["/nonexistent/path", str(self.repo)])
+        self.assertIsNotNone(resolved)
+        self.assertEqual(Path(resolved).resolve(), self.repo.resolve())
+        self.assertIsNone(resolve_startup_repo("/", ["/nonexistent/path"]))
 
 
 try:
@@ -712,8 +739,21 @@ class TestGuiOffscreen(unittest.TestCase):
 
             win.apply_language("zh")
             self.assertIn("一键", win.btn_sync.text())
+            self.assertTrue(win.progress_bar.isHidden())
+            win._toggle_console_visibility()
+            self.assertTrue(win.txt_console.isHidden())
+            win._toggle_console_visibility()
+            self.assertFalse(win.txt_console.isHidden())
             win.apply_language("en")
             win.close()
+
+            # 模拟 macOS 访达以 cwd=/ 启动，自动打开最近仓库
+            cfg_path = Path(tmp) / "cfg.json"
+            cfg = ConfigManager(config_path=cfg_path)
+            cfg.add_recent_repo(str(repo))
+            win_finder = FoolGitMainWindow("/", config_mgr=cfg)
+            self.assertEqual(Path(win_finder.engine.repo_path).resolve(), repo.resolve())
+            win_finder.close()
 
 
 if __name__ == "__main__":
