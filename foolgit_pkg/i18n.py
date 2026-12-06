@@ -550,6 +550,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "switch_auto_locker_prompt": "Use Auto-Locker to temporarily lock your edits, switch branch, and restore them automatically?",
         "switch_auto_locker_cli_prompt": "Use Auto-Locker (lock edits -> switch -> restore)? (y/n): ",
         "gui_changes_strip_hint": "Changed files (uncheck to keep local, double-click to preview diff):",
+        "gui_toggle_all_files": "Toggle All",
     },
 
     # ─────────────────────────────────────────────────────────────
@@ -1094,6 +1095,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "switch_auto_locker_prompt": "是否启用「自动储物柜」：暂存当前修改 ➔ 切换分支 ➔ 自动恢复您的修改？",
         "switch_auto_locker_cli_prompt": "是否启用自动储物柜切换（暂存 -> 切分支 -> 恢复）？(y/n): ",
         "gui_changes_strip_hint": "本次改动文件（取消勾选可暂不提交，双击预览差异）：",
+        "gui_toggle_all_files": "全选 / 取消",
     }
 }
 

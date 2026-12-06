@@ -34,7 +34,11 @@ uninstall:
 	./uninstall.sh
 
 test:
-	python3 -m unittest discover -s tests -v
+	@if [ -x ".venv/bin/python" ]; then \
+		QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -v; \
+	else \
+		python3 -m unittest discover -s tests -v; \
+	fi
 
 clean:
 	rm -rf build dist *.spec

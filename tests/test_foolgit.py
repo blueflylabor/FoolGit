@@ -656,6 +656,64 @@ class TestSprintC(unittest.TestCase):
         for variant in ("dark", "light"):
             self.assertTrue((root / "pics" / f"{variant}.png").is_file())
             self.assertTrue((root / "foolgit_pkg" / "assets" / f"{variant}.png").is_file())
+        self.assertIn("gui_toggle_all_files", TRANSLATIONS["en"])
+        self.assertIn("gui_toggle_all_files", TRANSLATIONS["zh"])
+
+
+try:
+    import PyQt6  # noqa: F401
+    HAS_PYQT6 = True
+except ImportError:
+    HAS_PYQT6 = False
+
+
+@unittest.skipUnless(HAS_PYQT6, "PyQt6 not installed in current Python")
+class TestGuiOffscreen(unittest.TestCase):
+    """PyQt6 无头模式 (offscreen) 主窗体与交互逻辑自动化测试"""
+
+    def test_main_window_lifecycle_language_and_changed_files_strip(self):
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+        from foolgit_pkg.gui import FoolGitMainWindow
+        from foolgit_pkg.gui.theme import create_app_icon
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        self.assertFalse(create_app_icon().isNull())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "gui_repo"
+            repo.mkdir()
+            run_git(["init"], cwd=str(repo))
+            run_git(["config", "user.name", "GUI Test"], cwd=str(repo))
+            run_git(["config", "user.email", "gui@test.local"], cwd=str(repo))
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            run_git(["add", "-A"], cwd=str(repo))
+            run_git(["commit", "-m", "init"], cwd=str(repo))
+
+            win = FoolGitMainWindow(str(repo))
+            # 干净工作区时改动勾选条隐藏
+            self.assertEqual(win.changed_files_list.count(), 0)
+            self.assertTrue(win.changed_files_list.isHidden())
+
+            # 产生两个改动文件后刷新，勾选条可见且支持一键全选/取消
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+            (repo / "b.txt").write_text("new\n", encoding="utf-8")
+            win.refresh_status()
+            self.assertEqual(win.changed_files_list.count(), 2)
+            self.assertFalse(win.changed_files_list.isHidden())
+            self.assertEqual(win._get_unchecked_paths(), [])
+
+            win._toggle_all_changed_files()
+            self.assertEqual(len(win._get_unchecked_paths()), 2)
+            win._toggle_all_changed_files()
+            self.assertEqual(win._get_unchecked_paths(), [])
+
+            win.apply_language("zh")
+            self.assertIn("一键", win.btn_sync.text())
+            win.apply_language("en")
+            win.close()
 
 
 if __name__ == "__main__":

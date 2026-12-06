@@ -9,7 +9,7 @@ import webbrowser
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPixmap
+from PyQt6.QtGui import QColor, QFont, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -61,6 +61,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.setWindowIcon(create_app_icon())
 
         self._setup_ui()
+        self._setup_shortcuts()
         self.config_mgr.add_recent_repo(self.engine.repo_path)
         self.refresh_status()
         self._render_quick_actions()
@@ -246,10 +247,19 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         commit_row.addWidget(self.btn_auto_msg)
         sync_layout.addLayout(commit_row)
 
+        self.changes_hdr_widget = QWidget()
+        ch_hdr_layout = QHBoxLayout(self.changes_hdr_widget)
+        ch_hdr_layout.setContentsMargins(0, 0, 0, 0)
         self.lbl_changes_hint = QLabel(t("gui_changes_strip_hint"))
         self.lbl_changes_hint.setProperty("class", "Muted")
-        self.lbl_changes_hint.hide()
-        sync_layout.addWidget(self.lbl_changes_hint)
+        ch_hdr_layout.addWidget(self.lbl_changes_hint, stretch=1)
+        self.btn_toggle_all_files = QPushButton(t("gui_toggle_all_files"))
+        self.btn_toggle_all_files.setObjectName("ToolButton")
+        self.btn_toggle_all_files.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_all_files.clicked.connect(self._toggle_all_changed_files)
+        ch_hdr_layout.addWidget(self.btn_toggle_all_files)
+        self.changes_hdr_widget.hide()
+        sync_layout.addWidget(self.changes_hdr_widget)
 
         self.changed_files_list = QListWidget()
         self.changed_files_list.setMaximumHeight(104)
@@ -527,6 +537,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.txt_commit.setPlaceholderText(t("gui_commit_placeholder"))
         self.btn_auto_msg.setText(t("gui_auto_msg_chip"))
         self.lbl_changes_hint.setText(t("gui_changes_strip_hint"))
+        self.btn_toggle_all_files.setText(t("gui_toggle_all_files"))
         self.btn_conflict_rescue.setText("🚑  " + t("gui_conflict_rescue"))
         self.btn_sync.setText("🚀  " + t("preset_sync_name"))
         self.lbl_act_section.setText(t("gui_quick_actions").upper())
@@ -641,12 +652,31 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
         self._run_in_background(job)
 
+    def _setup_shortcuts(self):
+        """注册常用桌面快捷键（刷新 / 同步 / 切换语言）"""
+        QShortcut(QKeySequence("Ctrl+R"), self, self.refresh_status)
+        QShortcut(QKeySequence("F5"), self, self.refresh_status)
+        QShortcut(QKeySequence("Ctrl+Return"), self, self._action_sync)
+        QShortcut(QKeySequence("Ctrl+L"), self, self._toggle_language)
+
+    def _toggle_all_changed_files(self):
+        """一键全选 / 取消全选改动文件"""
+        if self.changed_files_list.count() == 0:
+            return
+        any_unchecked = any(
+            self.changed_files_list.item(i).checkState() == Qt.CheckState.Unchecked
+            for i in range(self.changed_files_list.count())
+        )
+        new_state = Qt.CheckState.Checked if any_unchecked else Qt.CheckState.Unchecked
+        for i in range(self.changed_files_list.count()):
+            self.changed_files_list.item(i).setCheckState(new_state)
+
     def _refresh_changed_files_strip(self, info: dict):
         """更新主界面极简改动文件勾选条（工作区干净时自动隐藏）"""
         unchecked = set(self._get_unchecked_paths())
         self.changed_files_list.clear()
         if info["is_clean"]:
-            self.lbl_changes_hint.hide()
+            self.changes_hdr_widget.hide()
             self.changed_files_list.hide()
             return
 
@@ -668,7 +698,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             item.setForeground(QColor(color_hex))
             self.changed_files_list.addItem(item)
 
-        self.lbl_changes_hint.show()
+        self.changes_hdr_widget.show()
         self.changed_files_list.show()
 
     def _preview_changed_file_item(self, item: QListWidgetItem):
@@ -722,7 +752,7 @@ def launch_gui(target_dir: str = "."):
     """启动 PyQt6 极简图形应用"""
     os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
     app = QApplication(sys.argv)
-    app.setFont(QFont("Helvetica", 12))
+    app.setFont(QFont("Helvetica Neue" if sys.platform == "darwin" else "Helvetica", 12))
     app.setStyleSheet(DARK_QSS)
 
     window = FoolGitMainWindow(target_dir=target_dir)

@@ -10,7 +10,7 @@ DARK_QSS = """
 QMainWindow, QWidget#MainWidget {
     background-color: #121316;
     color: #F3F4F6;
-    font-family: Helvetica, Arial, sans-serif;
+    font-family: "Helvetica Neue", Helvetica, Arial;
 }
 
 QFrame.CardFrame {
