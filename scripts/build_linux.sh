@@ -45,16 +45,22 @@ python3 -m PyInstaller \
     --onefile \
     --clean \
     --noconfirm \
+    --hidden-import PyQt6 \
+    --hidden-import PyQt6.QtWidgets \
+    --hidden-import PyQt6.QtCore \
+    --hidden-import PyQt6.QtGui \
     --collect-submodules foolgit_pkg.gui \
     --add-data "foolgit_pkg:foolgit_pkg" \
     foolgit-gui
 
 # Create a sample .desktop launcher
+[ -f "pics/dark.png" ] && cp "pics/dark.png" "dist/foolgit.png"
 cat << EOF > dist/foolgit.desktop
 [Desktop Entry]
 Name=FoolGit
 Comment=Simple & Foolproof Git Assistant
 Exec=foolgit-gui
+Icon=foolgit
 Terminal=false
 Type=Application
 Categories=Development;RevisionControl;

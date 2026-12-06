@@ -650,6 +650,13 @@ class TestSprintC(unittest.TestCase):
         self.assertTrue(ok_d, msg_d)
         self.assertTrue(u_eng.get_info()["is_clean"])
 
+    def test_logo_assets_present(self):
+        """包内 assets 与根目录 pics 中的 dark/light Logo 均存在且可被定位"""
+        root = Path(__file__).resolve().parent.parent
+        for variant in ("dark", "light"):
+            self.assertTrue((root / "pics" / f"{variant}.png").is_file())
+            self.assertTrue((root / "foolgit_pkg" / "assets" / f"{variant}.png").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

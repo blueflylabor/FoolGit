@@ -19,19 +19,27 @@ echo -e "${BOLD}${CYAN}=== Building FoolGit for macOS ===${NC}\n"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-# 1. Detect Python with PyInstaller & PyQt6
+# 1. Detect Python with PyInstaller & PyQt6 (auto-provision .venv if missing)
 PY_BIN=""
 if python3 -c "import PyInstaller, PyQt6" &>/dev/null; then
     PY_BIN="python3"
-elif [ -f "/opt/homebrew/Caskroom/miniconda/base/envs/playground/bin/python" ]; then
-    PY_BIN="/opt/homebrew/Caskroom/miniconda/base/envs/playground/bin/python"
-elif [ -f "${HOME}/miniconda3/envs/playground/bin/python" ]; then
-    PY_BIN="${HOME}/miniconda3/envs/playground/bin/python"
+elif [ -x "${PROJECT_ROOT}/.venv/bin/python" ] && "${PROJECT_ROOT}/.venv/bin/python" -c "import PyInstaller, PyQt6" &>/dev/null; then
+    PY_BIN="${PROJECT_ROOT}/.venv/bin/python"
+else
+    echo -e "${YELLOW}▸ PyInstaller / PyQt6 not found in current Python. Provisioning isolated ${PROJECT_ROOT}/.venv ...${NC}"
+    if [ ! -x "${PROJECT_ROOT}/.venv/bin/python" ]; then
+        python3 -m venv "${PROJECT_ROOT}/.venv"
+    fi
+    "${PROJECT_ROOT}/.venv/bin/pip" install --upgrade pip >/dev/null
+    "${PROJECT_ROOT}/.venv/bin/pip" install pyinstaller PyQt6
+    if "${PROJECT_ROOT}/.venv/bin/python" -c "import PyInstaller, PyQt6" &>/dev/null; then
+        PY_BIN="${PROJECT_ROOT}/.venv/bin/python"
+    fi
 fi
 
 if [ -z "${PY_BIN}" ]; then
-    echo -e "${RED}[ERROR] Could not find Python environment with both 'PyInstaller' and 'PyQt6'.${NC}"
-    echo -e "Please install them via: ${BOLD}pip install pyinstaller PyQt6${NC}"
+    echo -e "${RED}[ERROR] Failed to prepare Python environment with 'PyInstaller' and 'PyQt6'.${NC}"
+    echo -e "Please install them manually via: ${BOLD}pip install pyinstaller PyQt6${NC}"
     exit 1
 fi
 
@@ -60,6 +68,16 @@ echo -e "${GREEN}✓ CLI binary built at dist/foolgit${NC}"
 
 # 3. Build Standalone macOS App Bundle (FoolGit.app)
 echo -e "\n${BOLD}[2/3] Compiling macOS Desktop App (FoolGit.app)...${NC}"
+ICON_ARGS=()
+if [ -f "foolgit_pkg/assets/FoolGit.icns" ]; then
+    ICON_ARGS=(--icon "foolgit_pkg/assets/FoolGit.icns")
+elif [ -f "pics/dark.png" ] && command -v sips &>/dev/null; then
+    mkdir -p build
+    if ${PY_BIN} scripts/make_icns.py "pics/dark.png" "build/FoolGit.icns" 2>/dev/null; then
+        ICON_ARGS=(--icon "build/FoolGit.icns")
+    fi
+fi
+
 ${PY_BIN} -m PyInstaller \
     --name "FoolGit" \
     --windowed \
@@ -67,6 +85,11 @@ ${PY_BIN} -m PyInstaller \
     --clean \
     --noconfirm \
     --osx-bundle-identifier "com.foolgit.app" \
+    "${ICON_ARGS[@]}" \
+    --hidden-import PyQt6 \
+    --hidden-import PyQt6.QtWidgets \
+    --hidden-import PyQt6.QtCore \
+    --hidden-import PyQt6.QtGui \
     --collect-submodules foolgit_pkg.gui \
     --add-data "foolgit_pkg:foolgit_pkg" \
     foolgit-gui
@@ -75,7 +98,7 @@ echo -e "${GREEN}✓ macOS Application built at dist/FoolGit.app${NC}"
 
 # 4. Optional: Create macOS DMG image using native hdiutil
 echo -e "\n${BOLD}[3/3] Packaging into DMG installer (FoolGit.dmg)...${NC}"
-DMG_NAME="dist/FoolGit-1.0.0-macOS.dmg"
+DMG_NAME="dist/FoolGit-1.1.0-macOS.dmg"
 DMG_TEMP_DIR="dist/dmg_staging"
 rm -rf "${DMG_TEMP_DIR}" "${DMG_NAME}"
 mkdir -p "${DMG_TEMP_DIR}"
@@ -95,4 +118,4 @@ echo -e "\n${BOLD}${GREEN}=== macOS Build Completed Successfully! ===${NC}"
 echo -e "Artifacts generated in ${BOLD}dist/${NC}:"
 echo -e "  • ${CYAN}dist/foolgit${NC}                   (Standalone Terminal CLI executable)"
 echo -e "  • ${CYAN}dist/FoolGit.app${NC}               (macOS Application bundle)"
-echo -e "  • ${CYAN}dist/FoolGit-1.0.0-macOS.dmg${NC}   (macOS Drag-and-Drop DMG Installer)\n"
+echo -e "  • ${CYAN}dist/FoolGit-1.1.0-macOS.dmg${NC}   (macOS Drag-and-Drop DMG Installer)\n"

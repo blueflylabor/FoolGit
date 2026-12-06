@@ -448,11 +448,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "gui_branch_create_btn": "Create New Branch",
         "gui_branch_delete_btn": "Delete Branch",
         "gui_new_branch_placeholder": "New branch name...",
-        "gui_commit_chip_feat": "feat:",
-        "gui_commit_chip_fix": "fix:",
-        "gui_commit_chip_docs": "docs:",
-        "gui_commit_chip_chore": "chore:",
-        "gui_commit_chip_refactor": "refactor:",
 
         # Sprint C: diagnose_remote_error
         "diag_ssh_key": (
@@ -997,11 +992,6 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "gui_branch_create_btn": "新建并切换分支",
         "gui_branch_delete_btn": "删除选中分支",
         "gui_new_branch_placeholder": "输入新分支名称...",
-        "gui_commit_chip_feat": "功能:",
-        "gui_commit_chip_fix": "修复:",
-        "gui_commit_chip_docs": "文档:",
-        "gui_commit_chip_chore": "杂项:",
-        "gui_commit_chip_refactor": "重构:",
 
         # Sprint C: diagnose_remote_error
         "diag_ssh_key": (

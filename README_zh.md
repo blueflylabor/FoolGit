@@ -1,6 +1,16 @@
-# 💡 FoolGit (傻瓜式定制 Git 助理)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="pics/dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="pics/light.png" />
+    <img src="pics/dark.png" alt="FoolGit Logo" width="128" />
+  </picture>
+</p>
 
-[English Documentation](README.md) | [简体中文说明](README_zh.md)
+<h1 align="center">FoolGit (傻瓜式定制 Git 助理)</h1>
+
+<p align="center">
+  <a href="README.md">English Documentation</a> | <a href="README_zh.md">简体中文说明</a>
+</p>
 
 > **极简、防呆、纯选择题交互。** 专为日常高频 Git 操作定制，告别繁琐冗长指令与臃肿 GUI 软件。
 > **现代程序员黑灰极简风格，PyQt6 桌面版 + 交互式终端 CLI，纯净多语言支持。**

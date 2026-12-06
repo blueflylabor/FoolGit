@@ -16,7 +16,29 @@ QMainWindow, QWidget#MainWidget {
 QFrame.CardFrame {
     background-color: #1C1D21;
     border: 1px solid #2B2C32;
+    border-radius: 12px;
+}
+
+QFrame#ContextBar {
+    background-color: #18191D;
+    border: 1px solid #26272D;
     border-radius: 10px;
+}
+
+QPushButton#ToolButton {
+    background-color: #1C1D21;
+    color: #9CA3AF;
+    border: 1px solid #2B2C32;
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+QPushButton#ToolButton:hover {
+    background-color: #27282D;
+    color: #F3F4F6;
+    border-color: #3D3F47;
 }
 
 QFrame.TerminalFrame {
@@ -235,8 +257,29 @@ QLabel#StatusPill {
 """
 
 
+def get_logo_path(variant: str = "dark"):
+    """返回项目 Logo 图片路径（优先读取包内 assets/，回退到仓库根目录 pics/）"""
+    from pathlib import Path
+
+    pkg_dir = Path(__file__).resolve().parent.parent
+    candidates = [
+        pkg_dir / "assets" / f"{variant}.png",
+        pkg_dir.parent / "pics" / f"{variant}.png",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
 def create_app_icon() -> QIcon:
-    """生成极简暗黑科技风应用图标"""
+    """加载项目 Logo 图标，缺失时回退为极简暗黑科技风绘制图标"""
+    logo_path = get_logo_path("dark")
+    if logo_path is not None:
+        icon = QIcon(str(logo_path))
+        if not icon.isNull():
+            return icon
+
     pixmap = QPixmap(64, 64)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)

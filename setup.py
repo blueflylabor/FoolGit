@@ -7,6 +7,8 @@ setup(
     long_description=open("README.md", encoding="utf-8").read(),
     long_description_content_type="text/markdown",
     packages=find_packages(),
+    include_package_data=True,
+    package_data={"foolgit_pkg": ["assets/*.png", "assets/*.icns"]},
     python_requires=">=3.8",
     install_requires=[],
     extras_require={

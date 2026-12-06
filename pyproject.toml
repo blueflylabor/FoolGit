@@ -31,5 +31,11 @@ gui = ["PyQt6>=6.4.0"]
 foolgit = "foolgit_pkg.cli_entry:main"
 foolgit-gui = "foolgit_pkg.gui:launch_gui"
 
+[tool.setuptools]
+include-package-data = true
+
 [tool.setuptools.packages.find]
 include = ["foolgit_pkg*"]
+
+[tool.setuptools.package-data]
+foolgit_pkg = ["assets/*.png", "assets/*.icns"]

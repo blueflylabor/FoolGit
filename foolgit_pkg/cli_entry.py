@@ -40,17 +40,9 @@ def main():
         target_dir = args[1] if (args and args[0] == "gui" and len(args) > 1) else (
             args[0] if (args and not args[0].startswith("-") and args[0] != "gui") else "."
         )
-        try:
-            import PyQt6
-        except ImportError:
-            candidate_pythons = [
-                "/opt/homebrew/Caskroom/miniconda/base/envs/playground/bin/python",
-                os.path.expanduser("~/miniconda3/envs/playground/bin/python"),
-                os.path.expanduser("~/.conda/envs/playground/bin/python"),
-            ]
-            for py_bin in candidate_pythons:
-                if os.path.exists(py_bin):
-                    os.execv(py_bin, [py_bin] + sys.argv)
+        from .gui_launcher import ensure_pyqt6_or_reexec
+        if not ensure_pyqt6_or_reexec(sys.argv):
+            sys.exit(1)
         import importlib
         gui_mod = importlib.import_module("foolgit_pkg.gui")
         gui_mod.launch_gui(target_dir=target_dir)

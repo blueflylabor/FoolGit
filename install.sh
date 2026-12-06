@@ -34,15 +34,17 @@ if ! command -v git &>/dev/null; then
     echo -e "${YELLOW}[WARN] Git is not installed or not in PATH.${NC}"
 fi
 
-# 4. Check PyQt6 for GUI
+# 4. Ensure PyQt6 is available (prefer existing env, else isolated .venv)
 if python3 -c "import PyQt6" &>/dev/null; then
     echo -e "▸ PyQt6 detected: ${GREEN}OK (GUI ready)${NC}"
-else
-    # Check playground conda environment
-    if [ -f "/opt/homebrew/Caskroom/miniconda/base/envs/playground/bin/python" ]; then
-        echo -e "▸ Found PyQt6 in conda playground environment: ${GREEN}OK${NC}"
+elif [ -x "${SOURCE_DIR}/.venv/bin/python" ] && "${SOURCE_DIR}/.venv/bin/python" -c "import PyQt6" &>/dev/null; then
+    echo -e "▸ PyQt6 detected in isolated .venv: ${GREEN}OK (GUI ready)${NC}"
+elif [ ! -d "${SOURCE_DIR}/dist/FoolGit.app" ]; then
+    echo -e "▸ Creating isolated GUI runtime in ${SOURCE_DIR}/.venv ..."
+    if python3 -m venv "${SOURCE_DIR}/.venv" && "${SOURCE_DIR}/.venv/bin/pip" install --quiet PyQt6; then
+        echo -e "▸ Isolated PyQt6 runtime ready: ${GREEN}OK${NC}"
     else
-        echo -e "▸ ${YELLOW}Note: PyQt6 is not in default Python. For GUI, install via: pip install PyQt6${NC}"
+        echo -e "▸ ${YELLOW}Could not auto-install PyQt6 (offline or no pip). Run: pip install PyQt6${NC}"
     fi
 fi
 
@@ -88,10 +90,17 @@ fi
 echo -e "✅ Linked ${BOLD}foolgit${NC} -> ${INSTALL_BIN_DIR}/foolgit"
 echo -e "✅ Linked ${BOLD}foolgit-gui${NC} -> ${INSTALL_BIN_DIR}/foolgit-gui"
 
-# 6. macOS Specific: Create a Desktop / Spotlight launcher (.app)
+# 6. macOS Specific: Install standalone .app if built, else create launcher (.app)
 if [ "$(uname)" == "Darwin" ]; then
     APP_DIR="${HOME}/Applications/FoolGit.app"
-    if mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources" 2>/dev/null; then
+    if [ -d "${SOURCE_DIR}/dist/FoolGit.app" ]; then
+        rm -rf "${APP_DIR}"
+        cp -R "${SOURCE_DIR}/dist/FoolGit.app" "${APP_DIR}"
+        touch "${APP_DIR}"
+        LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+        [ -x "${LSREG}" ] && "${LSREG}" -f "${APP_DIR}" &>/dev/null || true
+        echo -e "✅ Installed standalone macOS App: ${GREEN}${APP_DIR}${NC} (Zero-dependency!)"
+    elif mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources" 2>/dev/null; then
         cat << 'EOF' > "${APP_DIR}/Contents/MacOS/FoolGit"
 #!/usr/bin/env bash
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -103,6 +112,12 @@ fi
 EOF
         chmod +x "${APP_DIR}/Contents/MacOS/FoolGit"
 
+        if [ -f "${SOURCE_DIR}/foolgit_pkg/assets/FoolGit.icns" ]; then
+            cp "${SOURCE_DIR}/foolgit_pkg/assets/FoolGit.icns" "${APP_DIR}/Contents/Resources/FoolGit.icns"
+        elif [ -f "${SOURCE_DIR}/pics/dark.png" ] && command -v sips &>/dev/null; then
+            python3 "${SOURCE_DIR}/scripts/make_icns.py" "${SOURCE_DIR}/pics/dark.png" "${APP_DIR}/Contents/Resources/FoolGit.icns" 2>/dev/null || true
+        fi
+
         cat << EOF > "${APP_DIR}/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -110,6 +125,8 @@ EOF
 <dict>
     <key>CFBundleExecutable</key>
     <string>FoolGit</string>
+    <key>CFBundleIconFile</key>
+    <string>FoolGit.icns</string>
     <key>CFBundleIdentifier</key>
     <string>com.foolgit.app</string>
     <key>CFBundleName</key>
@@ -117,12 +134,15 @@ EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
 </plist>
 EOF
+        touch "${APP_DIR}"
+        LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+        [ -x "${LSREG}" ] && "${LSREG}" -f "${APP_DIR}" &>/dev/null || true
         echo -e "✅ Created macOS Application: ${GREEN}${APP_DIR}${NC} (Searchable in Spotlight/Launchpad!)"
     fi
 fi

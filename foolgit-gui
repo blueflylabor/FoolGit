@@ -4,30 +4,21 @@ FoolGit GUI - 极简高质感 Git 助手 (PyQt6 现代化桌面版)
 自动寻找具备 PyQt6 的 Python 环境并秒级启动。
 """
 
-import sys
 import os
+import sys
 
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+CURRENT_DIR = os.path.dirname(os.path.realpath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
 
-# 确保能自动找到 PyQt6 运行时环境
-try:
-    import PyQt6
-except ImportError:
-    candidate_pythons = [
-        "/opt/homebrew/Caskroom/miniconda/base/envs/playground/bin/python",
-        os.path.expanduser("~/miniconda3/envs/playground/bin/python"),
-        os.path.expanduser("~/.conda/envs/playground/bin/python"),
-    ]
-    for py_bin in candidate_pythons:
-        if os.path.exists(py_bin):
-            os.execv(py_bin, [py_bin] + sys.argv)
-
-from foolgit_pkg.gui import launch_gui
+from foolgit_pkg.gui_launcher import ensure_pyqt6_or_reexec
 
 
 def main():
+    if not ensure_pyqt6_or_reexec(sys.argv):
+        sys.exit(1)
+    from foolgit_pkg.gui import launch_gui
+
     target_dir = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "."
     launch_gui(target_dir=target_dir)
 

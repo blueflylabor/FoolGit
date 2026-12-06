@@ -50,3 +50,24 @@ jobs:
           win.close()
           print('PyQt6 offscreen smoke OK')
           "
+
+  build-macos-app:
+    runs-on: macos-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyQt6 & PyInstaller
+        run: pip install PyQt6 pyinstaller
+      - name: Build standalone macOS FoolGit.app & DMG
+        run: bash scripts/build_macos.sh
+      - name: Upload macOS standalone artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoolGit-macOS-Standalone
+          path: |
+            dist/FoolGit.app
+            dist/FoolGit-1.1.0-macOS.dmg
+            dist/foolgit

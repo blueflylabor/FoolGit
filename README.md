@@ -1,6 +1,16 @@
-# 💡 FoolGit
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="pics/dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="pics/light.png" />
+    <img src="pics/dark.png" alt="FoolGit Logo" width="128" />
+  </picture>
+</p>
 
-[English Documentation](README.md) | [简体中文说明](README_zh.md)
+<h1 align="center">FoolGit</h1>
+
+<p align="center">
+  <a href="README.md">English Documentation</a> | <a href="README_zh.md">简体中文说明</a>
+</p>
 
 > **Simple, Foolproof, and Customizable Git Assistant with CLI & Modern Dark PyQt6 Desktop GUI.**  
 > Designed for everyday developers and beginners who only need core Git commands without memorizing obscure flags or dealing with bloated GUI tools.
@@ -27,7 +37,7 @@ Most developers use only a small subset of Git commands daily: saving work, pull
 ### PyQt6 Desktop GUI (Programmer Dark/Gray Theme)
 ```
 ┌─────────────────────────────────────────────────────────┐
-│ ⚡ FoolGit   v1.0.0                  [Language: English]│
+│ ⚡ FoolGit   v1.1.0                  [Language: English]│
 │ 📁 my-project               [main ▾] [+]                │
 │ [✨ Clean, nothing to commit]                           │
 ├─────────────────────────────────────────────────────────┤
