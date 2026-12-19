@@ -294,6 +294,56 @@ QLabel#StatusPill {
     font-size: 11px;
     font-weight: 700;
 }
+/* Workspace surfaces */
+QFrame#ChangesPane, QFrame#DiffPane {
+    background-color: #17191f;
+    border: 1px solid #2b2e38;
+    border-radius: 10px;
+}
+QLabel.PaneTitle {
+    color: #e6e9f0;
+    font-size: 15px;
+    font-weight: 600;
+}
+QListWidget#ChangesList {
+    background-color: #13151a;
+    border: 1px solid #272a32;
+    border-radius: 7px;
+    padding: 3px;
+}
+QListWidget#ChangesList::item {
+    padding: 8px 6px;
+    border-radius: 4px;
+}
+QListWidget#ChangesList::item:selected {
+    background-color: #263b38;
+    color: #e6f4ef;
+}
+QTextEdit#DiffView {
+    background-color: #101217;
+    color: #d7dce5;
+    border: 1px solid #272a32;
+    border-radius: 7px;
+    padding: 10px;
+    selection-background-color: #30524c;
+}
+QSplitter#Workspace::handle {
+    background: transparent;
+    width: 10px;
+}
+QPushButton#SyncButton {
+    background-color: #35c99a;
+    color: #10251e;
+    border: 1px solid #35c99a;
+    padding: 10px 14px;
+}
+QPushButton#SyncButton:hover {
+    background-color: #59dbb1;
+}
+QPushButton#SyncButton:disabled {
+    background-color: #234b3e;
+    color: #a4b9b1;
+}
 """
 
 
@@ -347,27 +397,31 @@ def create_dark_dialog(parent, title: str, width: int, height: int, fixed: bool 
 
 
 def render_diff_html(widget, raw_diff: str, empty_msg: str = "") -> None:
-    """将统一 diff 文本高亮渲染到 QTextEdit（复用视图逻辑避免重复）"""
-    widget.clear()
-    if not raw_diff:
-        if empty_msg:
-            widget.append(f"<span style='color: #10B981;'>{empty_msg}</span>")
-        return
+    """Render a diff while preserving indentation and literal source text."""
+    from PyQt6.QtGui import QTextCharFormat, QTextCursor
 
-    for line in raw_diff.splitlines():
-        safe_l = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        if safe_l.startswith("+++") or safe_l.startswith("---"):
-            widget.append(f"<span style='color: #9CA3AF; font-weight: bold;'>{safe_l}</span>")
-        elif safe_l.startswith("+"):
-            widget.append(f"<span style='color: #34D399;'>{safe_l}</span>")
-        elif safe_l.startswith("-"):
-            widget.append(f"<span style='color: #F87171;'>{safe_l}</span>")
-        elif safe_l.startswith("@@"):
-            widget.append(f"<span style='color: #38BDF8;'>{safe_l}</span>")
-        elif safe_l.startswith("commit "):
-            widget.append(f"<span style='color: #FBBF24; font-weight: bold;'>{safe_l}</span>")
+    widget.clear()
+    cursor = QTextCursor(widget.document())
+    if not raw_diff:
+        cursor.insertText(empty_msg)
+        return
+    lines = raw_diff.splitlines()
+    for index, line in enumerate(lines):
+        fmt = QTextCharFormat()
+        if line.startswith(("+++", "---")):
+            color = "#a3adbd"
+        elif line.startswith("+"):
+            color = "#5ed7ad"
+        elif line.startswith("-"):
+            color = "#f38888"
+        elif line.startswith("@@"):
+            color = "#79b8f3"
         else:
-            widget.append(f"<span style='color: #D1D5DB;'>{safe_l}</span>")
+            color = "#d1d5db"
+        fmt.setForeground(QColor(color))
+        cursor.insertText(line + ("\n" if index < len(lines) - 1 else ""), fmt)
+    cursor.movePosition(QTextCursor.MoveOperation.Start)
+    widget.setTextCursor(cursor)
 
 
 def _build_dark_modal(parent, title: str, message: str, min_width: int = 420, text_color: str = "#F3F4F6"):

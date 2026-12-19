@@ -11,7 +11,7 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
+    QApplication, QComboBox, QFileDialog, QFrame, QSplitter,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget
 )
@@ -63,8 +63,8 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         ctx = self.resolver.resolve(self.target_dir, self.explicit_profile)
         self.engine = GitEngine(self.target_dir, user_context=ctx)
         self.setWindowTitle("FoolGit")
-        self.setMinimumSize(640, 660)
-        self.resize(680, 720)
+        self.setMinimumSize(760, 540)
+        self.resize(1040, 700)
         self.setWindowIcon(create_app_icon())
 
         self._setup_ui()
@@ -82,8 +82,8 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.setCentralWidget(main_widget)
 
         root_layout = QVBoxLayout(main_widget)
-        root_layout.setContentsMargins(20, 16, 20, 16)
-        root_layout.setSpacing(12)
+        root_layout.setContentsMargins(22, 18, 22, 16)
+        root_layout.setSpacing(14)
 
         # ─────────────────────────────────────────────────────
         # 1. 顶部全局栏：Logo + 版本号 | 刷新 / 语言 / 设置
@@ -134,7 +134,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.btn_lang.clicked.connect(self._toggle_language)
         title_row.addWidget(self.btn_lang)
 
-        self.btn_settings = QPushButton("⚙️ " + t("settings_btn"))
+        self.btn_settings = QPushButton(t("settings_btn"))
         self.btn_settings.setObjectName("ToolButton")
         self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_settings.clicked.connect(self._open_settings_dialog)
@@ -165,7 +165,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.branch_combo.currentTextChanged.connect(self._on_branch_changed)
         ctx_layout.addWidget(self.branch_combo)
 
-        btn_new_branch = QPushButton("+")
+        self.btn_new_branch = btn_new_branch = QPushButton("+")
         btn_new_branch.setObjectName("ToolButton")
         btn_new_branch.setFixedWidth(28)
         btn_new_branch.setToolTip(t("gui_branch_create_btn"))
@@ -179,7 +179,7 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.lbl_status_pill.setObjectName("StatusPill")
         ctx_layout.addWidget(self.lbl_status_pill)
 
-        self.btn_open_web = QPushButton("🌐")
+        self.btn_open_web = QPushButton("Web")
         self.btn_open_web.setObjectName("ToolButton")
         self.btn_open_web.setToolTip(t("gui_open_remote_web"))
         self.btn_open_web.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -222,98 +222,107 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.conflict_banner.hide()
         root_layout.addWidget(self.conflict_banner)
 
-        # ─────────────────────────────────────────────────────
-        # 2. 核心主操作区：Hero Sync Card
-        # ─────────────────────────────────────────────────────
-        sync_card = QFrame()
-        sync_card.setProperty("class", "CardFrame")
-        shadow = QGraphicsDropShadowEffect(sync_card)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 110))
-        sync_card.setGraphicsEffect(shadow)
-        sync_layout = QVBoxLayout(sync_card)
-        sync_layout.setContentsMargins(16, 14, 16, 14)
-        sync_layout.setSpacing(10)
-
-        sync_hdr = QHBoxLayout()
-        self.lbl_sync_title = QLabel(t("sync_banner"))
-        self.lbl_sync_title.setFont(QFont("Helvetica", 13, QFont.Weight.Bold))
-        self.lbl_sync_title.setStyleSheet("color: #10B981;")
-        sync_hdr.addWidget(self.lbl_sync_title)
-        sync_hdr.addStretch()
-
-        self.lbl_sync_preview = QLabel("")
-        self.lbl_sync_preview.setProperty("class", "Muted")
-        sync_hdr.addWidget(self.lbl_sync_preview)
-        sync_layout.addLayout(sync_hdr)
-
-        commit_row = QHBoxLayout()
-        commit_row.setSpacing(8)
-        self.txt_commit = QLineEdit()
-        self.txt_commit.setPlaceholderText(t("gui_commit_placeholder"))
-        self.txt_commit.returnPressed.connect(self._action_sync)
-        commit_row.addWidget(self.txt_commit, stretch=1)
-
-        self.btn_auto_msg = QPushButton(t("gui_auto_msg_chip"))
-        self.btn_auto_msg.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_auto_msg.setStyleSheet(
-            "QPushButton { background-color: #172B23; color: #34D399; border: 1px solid #1E4636; "
-            "border-radius: 7px; padding: 8px 12px; font-size: 11.5px; font-weight: 700; }"
-            "QPushButton:hover { background-color: #1E3A2F; color: #6EE7B7; }"
-        )
-        self.btn_auto_msg.clicked.connect(self._fill_smart_commit_msg)
-        commit_row.addWidget(self.btn_auto_msg)
-        sync_layout.addLayout(commit_row)
+        # Working changes and their diff share a persistent workspace.
+        workspace = QSplitter(Qt.Orientation.Horizontal)
+        workspace.setObjectName("Workspace")
+        workspace.setHandleWidth(12)
+        workspace.setChildrenCollapsible(False)
+        sidebar = QFrame()
+        sidebar.setObjectName("ChangesPane")
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(14, 14, 14, 14)
+        side.setSpacing(10)
 
         self.changes_hdr_widget = QWidget()
         ch_hdr_layout = QHBoxLayout(self.changes_hdr_widget)
         ch_hdr_layout.setContentsMargins(0, 0, 0, 0)
-        self.lbl_changes_hint = QLabel(t("gui_changes_strip_hint"))
-        self.lbl_changes_hint.setProperty("class", "Muted")
+        self.lbl_changes_hint = QLabel(t("gui_workspace_changes"))
+        self.lbl_changes_hint.setProperty("class", "PaneTitle")
         ch_hdr_layout.addWidget(self.lbl_changes_hint, stretch=1)
-        self.btn_toggle_all_files = QPushButton(t("gui_toggle_all_files"))
+        self.btn_toggle_all_files = QPushButton(t("gui_clear_selection"))
         self.btn_toggle_all_files.setObjectName("ToolButton")
-        self.btn_toggle_all_files.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_all_files.clicked.connect(self._toggle_all_changed_files)
         ch_hdr_layout.addWidget(self.btn_toggle_all_files)
-        self.changes_hdr_widget.hide()
-        sync_layout.addWidget(self.changes_hdr_widget)
+        side.addWidget(self.changes_hdr_widget)
 
         self.changed_files_list = QListWidget()
-        self.changed_files_list.setMaximumHeight(104)
+        self.changed_files_list.setObjectName("ChangesList")
         self.changed_files_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.changed_files_list.customContextMenuRequested.connect(self._show_changed_file_menu)
+        self.changed_files_list.currentItemChanged.connect(self._show_inline_diff)
+        self.changed_files_list.itemChanged.connect(self._update_selection_summary)
         self.changed_files_list.itemDoubleClicked.connect(self._preview_changed_file_item)
-        self.changed_files_list.hide()
-        sync_layout.addWidget(self.changed_files_list)
+        side.addWidget(self.changed_files_list, stretch=1)
+        self.lbl_empty_changes = QLabel(t("gui_workspace_clean"))
+        self.lbl_empty_changes.setWordWrap(True)
+        self.lbl_empty_changes.setProperty("class", "Muted")
+        side.addWidget(self.lbl_empty_changes)
+        self.lbl_empty_changes.hide()
+        self.lbl_selection_summary = QLabel()
+        self.lbl_selection_summary.setProperty("class", "Muted")
+        side.addWidget(self.lbl_selection_summary)
 
+        self.lbl_sync_title = QLabel(t("gui_commit_section"))
+        self.lbl_sync_title.setProperty("class", "SectionTitle")
+        side.addWidget(self.lbl_sync_title)
+        self.txt_commit = QLineEdit()
+        self.txt_commit.setPlaceholderText(t("gui_commit_placeholder"))
+        side.addWidget(self.txt_commit)
+        self.btn_auto_msg = QPushButton(t("gui_auto_msg_chip"))
+        self.btn_auto_msg.setObjectName("ToolButton")
+        self.btn_auto_msg.clicked.connect(self._fill_smart_commit_msg)
+        side.addWidget(self.btn_auto_msg, alignment=Qt.AlignmentFlag.AlignLeft)
         self.progress_bar = QProgressBar()
         self.progress_bar.setObjectName("SyncProgress")
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.hide()
-        sync_layout.addWidget(self.progress_bar)
-
-        self.btn_sync = QPushButton("🚀  " + t("preset_sync_name"))
+        side.addWidget(self.progress_bar)
+        self.btn_sync = QPushButton(t("preset_sync_name"))
         self.btn_sync.setObjectName("SyncButton")
         self.btn_sync.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sync.clicked.connect(self._action_sync)
-        sync_layout.addWidget(self.btn_sync)
-        root_layout.addWidget(sync_card)
+        side.addWidget(self.btn_sync)
+        workspace.addWidget(sidebar)
 
-        # ─────────────────────────────────────────────────────
-        # 3. 精简快捷操作区（3 列紧凑网格，无多余外框）
-        # ─────────────────────────────────────────────────────
-        self.lbl_act_section = QLabel(t("gui_quick_actions").upper())
+        detail = QFrame()
+        detail.setObjectName("DiffPane")
+        detail_layout = QVBoxLayout(detail)
+        detail_layout.setContentsMargins(16, 14, 16, 14)
+        detail_layout.setSpacing(10)
+        self.lbl_sync_preview = QLabel(t("gui_workspace_diff"))
+        self.lbl_sync_preview.setProperty("class", "PaneTitle")
+        self.lbl_sync_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        detail_layout.addWidget(self.lbl_sync_preview)
+        self.txt_inline_diff = QTextEdit()
+        self.txt_inline_diff.setObjectName("DiffView")
+        self.txt_inline_diff.setReadOnly(True)
+        self.txt_inline_diff.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        self.txt_inline_diff.setPlaceholderText(t("gui_preview_empty"))
+        self.txt_inline_diff.setFont(QFont("Menlo", 12))
+        detail_layout.addWidget(self.txt_inline_diff, stretch=1)
+        workspace.addWidget(detail)
+        workspace.setStretchFactor(0, 0)
+        workspace.setStretchFactor(1, 1)
+        workspace.setSizes([300, 680])
+        root_layout.addWidget(workspace, stretch=1)
+
+        # Secondary actions live in a menu so the review workspace stays visible.
+        actions_row = QHBoxLayout()
+        self.lbl_act_section = QLabel(t("gui_quick_actions"))
         self.lbl_act_section.setProperty("class", "SectionTitle")
-        root_layout.addWidget(self.lbl_act_section)
-
-        self.grid_widget = QWidget()
-        self.grid_layout = QGridLayout(self.grid_widget)
-        self.grid_layout.setContentsMargins(0, 0, 0, 0)
-        self.grid_layout.setSpacing(8)
-        root_layout.addWidget(self.grid_widget)
+        actions_row.addWidget(self.lbl_act_section)
+        self.btn_pull = QPushButton(t("preset_pull_name"))
+        self.btn_pull.setObjectName("ToolButton")
+        self.btn_pull.clicked.connect(self._action_pull)
+        actions_row.addWidget(self.btn_pull)
+        self.btn_actions = QPushButton(t("gui_workspace_actions"))
+        self.btn_actions.setObjectName("ToolButton")
+        self.actions_menu = QMenu(self.btn_actions)
+        self.btn_actions.setMenu(self.actions_menu)
+        actions_row.addWidget(self.btn_actions)
+        actions_row.addStretch()
+        root_layout.addLayout(actions_row)
 
         # ─────────────────────────────────────────────────────
         # 4. 底部活动日志（带清空与折叠控制栏）
@@ -350,57 +359,43 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.txt_console.setMinimumHeight(96)
         self.txt_console.append(f"> {t('gui_terminal_ready')}")
         term_layout.addWidget(self.txt_console)
-        root_layout.addWidget(term_frame, stretch=1)
+        root_layout.addWidget(term_frame)
+        self.txt_console.setMaximumHeight(160)
+        self.txt_console.hide()
+        self.btn_log_clear.hide()
+        self.btn_log_toggle.setText(t("gui_log_show"))
 
     def _render_quick_actions(self):
         """动态构建 3 列精简快捷操作按钮"""
-        while self.grid_layout.count():
-            item = self.grid_layout.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.deleteLater()
-
+        self.actions_menu.clear()
         from ..presets import ALL_PRESET_IDS, get_preset_info
-        active_ids = self.config_mgr.get_active_preset_ids()
-        custom_cmds = self.config_mgr.get_custom_commands()
-
-        action_items = []
-        icon_map = {
-            "pull": "⬇️", "status": "🔍", "undo": "💊",
-            "branch": "🌿", "stash": "📦", "history": "📜",
-            "diff": "⚖️", "clean": "🧹", "tag": "🏷️",
-            "remote": "🌐", "multi_sync": "🚀", "gitignore": "🚫",
-        }
-        for pid in active_ids:
+        for pid in self.config_mgr.get_active_preset_ids():
             if pid in ALL_PRESET_IDS and pid != "sync":
                 meta = get_preset_info(pid)
-                action_items.append({
-                    "type": "preset", "id": pid,
-                    "icon": icon_map.get(pid, "⚡"),
-                    "name": meta["name"], "desc": meta["short_desc"],
-                })
+                action = self.actions_menu.addAction(meta["name"])
+                action.setToolTip(meta["short_desc"])
+                action.triggered.connect(lambda _checked=False, aid=pid: self._dispatch_preset(aid))
+        commands = self.config_mgr.get_custom_commands()
+        if commands:
+            self.actions_menu.addSeparator()
+        for command in commands:
+            action = self.actions_menu.addAction(command["name"])
+            action.triggered.connect(lambda _checked=False, cmd=command["cmd"]: self._run_custom_command(cmd))
 
-        for c_cmd in custom_cmds:
-            action_items.append({
-                "type": "custom", "id": c_cmd["id"],
-                "icon": "🔧", "name": c_cmd["name"],
-                "desc": c_cmd["desc"] or c_cmd["cmd"], "raw_cmd": c_cmd["cmd"],
-            })
-
-        cols = 3
-        for idx, act in enumerate(action_items):
-            btn = QPushButton(f"{act['icon']}  {act['name']}")
-            btn.setToolTip(act["desc"])
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            if act["id"] == "undo":
-                btn.setObjectName("UndoButton")
-
-            if act["type"] == "preset":
-                btn.clicked.connect(lambda _checked=False, aid=act["id"]: self._dispatch_preset(aid))
-            else:
-                btn.clicked.connect(lambda _checked=False, rc=act["raw_cmd"]: self._run_custom_command(rc))
-
-            self.grid_layout.addWidget(btn, idx // cols, idx % cols)
+    def _show_inline_diff(self, item, _previous=None):
+        path = item.data(Qt.ItemDataRole.UserRole) if item else None
+        self.lbl_sync_preview.setText(path or t("gui_workspace_diff"))
+        if not path:
+            self.txt_inline_diff.clear()
+            return
+        staged = self.engine.get_diff(staged=True, file_path=path)
+        working = self.engine.get_diff(file_path=path)
+        parts = []
+        if staged:
+            parts.append(t("gui_diff_mode_staged") + "\n" + staged)
+        if working:
+            parts.append(t("gui_diff_mode_unstaged") + "\n" + working)
+        render_diff_html(self.txt_inline_diff, "\n\n".join(parts), t("no_diff"))
 
     def _dispatch_preset(self, pid: str):
         handlers = {
@@ -422,7 +417,11 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             fn()
 
     def log(self, text: str):
-        self.txt_console.append(text)
+        from PyQt6.QtGui import QTextCursor
+        cursor = self.txt_console.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertText("\n" + str(text))
+        self.txt_console.setTextCursor(cursor)
         sb = self.txt_console.verticalScrollBar()
         sb.setValue(sb.maximum())
 
@@ -430,12 +429,12 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         """刷新仓库状态、账号胶囊、分支、改动勾选条与 PR 按钮"""
         ctx = self.resolver.resolve(self.engine.repo_path, self.explicit_profile)
         self.engine.set_user_context(ctx)
-        self.btn_account.setText(f"👤 {ctx.profile_id} ▾")
+        self.btn_account.setText(f"{ctx.profile_id} ▾")
         self.btn_account.setToolTip(f"{ctx.git_name} <{ctx.git_email}> ({ctx.source})")
 
         info = self.engine.get_info()
         oid_suffix = f" · {info['commit_oid']}" if info.get("commit_oid") else ""
-        self.btn_repo_switch.setText(f"📁 {info['name']}{oid_suffix}  ▾")
+        self.btn_repo_switch.setText(f"{info['name']}{oid_suffix}  ▾")
 
         self.branch_combo.blockSignals(True)
         self.branch_combo.clear()
@@ -444,7 +443,12 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.branch_combo.setCurrentText(info["branch"])
         self.branch_combo.blockSignals(False)
 
-        if info["is_clean"]:
+        if not info["status_ok"]:
+            status_text = t("gui_status_unavailable")
+            self.lbl_status_pill.setStyleSheet(
+                "background-color: #321c20; color: #fca5a5; padding: 3px 9px; border-radius: 6px;"
+            )
+        elif info["is_clean"]:
             status_text = t("clean_status")
             self.lbl_status_pill.setStyleSheet(
                 "background-color: #12281F; color: #34D399; border: 1px solid #1A4736; padding: 3px 9px; border-radius: 6px; font-weight: 700; font-size: 11px;"
@@ -466,7 +470,13 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
                 status_text += " (✓)"
 
         self.lbl_status_pill.setText(status_text)
-        self.lbl_sync_preview.setText(self.engine.get_sync_preview())
+        self.lbl_status_pill.setToolTip(info.get("status_error", ""))
+        self.btn_sync.setEnabled(
+            info["status_ok"] and not info["conflicts"] and info["branch"] not in ("HEAD", "(detached)")
+            and not getattr(self, "_busy", False)
+        )
+        self.lbl_sync_preview.setToolTip(self.engine.get_sync_preview())
+        self.btn_sync.setToolTip(self.engine.get_sync_preview())
         self._refresh_changed_files_strip(info)
 
         if self.engine.get_pr_compare_url():
@@ -483,6 +493,14 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
     def _run_in_background(self, task_func, on_finished=None):
         """后台异步运行任务，锁定同步按钮并展示进度条"""
+        if getattr(self, "_busy", False):
+            return
+        self._busy = True
+        controls = (self.btn_pull, self.btn_repo_switch, self.branch_combo, self.btn_actions,
+                    self.btn_account, self.btn_settings, self.btn_new_branch,
+                    self.changed_files_list, self.btn_toggle_all_files, self.txt_commit, self.btn_auto_msg)
+        for control in controls:
+            control.setEnabled(False)
         self.btn_sync.setEnabled(False)
         self.btn_sync.setText(t("gui_syncing_btn"))
         self.btn_refresh.setEnabled(False)
@@ -490,11 +508,16 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.worker = GitTaskThread(task_func)
 
         def handle_done(ok, logs):
+            self._busy = False
+            for control in controls:
+                control.setEnabled(True)
             for l in logs:
                 self.log(l)
+            if not ok and self.txt_console.isHidden():
+                self._toggle_console_visibility()
             self.progress_bar.hide()
             self.btn_sync.setEnabled(True)
-            self.btn_sync.setText("🚀  " + t("preset_sync_name"))
+            self.btn_sync.setText(t("preset_sync_name"))
             self.btn_refresh.setEnabled(True)
             if on_finished:
                 on_finished(ok)
@@ -691,15 +714,19 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
         self.btn_refresh.setToolTip(t("gui_refresh_btn"))
         self.btn_open_web.setToolTip(t("gui_open_remote_web"))
         self.btn_create_pr.setText(t("gui_create_pr_btn"))
-        self.lbl_sync_title.setText(t("sync_banner"))
+        self.lbl_sync_title.setText(t("gui_commit_section"))
         self.txt_commit.setPlaceholderText(t("gui_commit_placeholder"))
         self.btn_auto_msg.setText(t("gui_auto_msg_chip"))
-        self.lbl_changes_hint.setText(t("gui_changes_strip_hint"))
-        self.btn_toggle_all_files.setText(t("gui_toggle_all_files"))
+        self.lbl_changes_hint.setText(t("gui_workspace_changes"))
+        self.lbl_empty_changes.setText(t("gui_workspace_clean"))
+        self.btn_actions.setText(t("gui_workspace_actions"))
+        self.btn_pull.setText(t("preset_pull_name"))
+        self._update_selection_summary()
+        self.txt_inline_diff.setPlaceholderText(t("gui_preview_empty"))
         self.btn_conflict_rescue.setText("🚑  " + t("gui_conflict_rescue"))
-        self.btn_sync.setText("🚀  " + t("preset_sync_name"))
-        self.lbl_act_section.setText(t("gui_quick_actions").upper())
-        self.btn_settings.setText("⚙️ " + t("settings_btn"))
+        self.btn_sync.setText(t("preset_sync_name"))
+        self.lbl_act_section.setText(t("gui_quick_actions"))
+        self.btn_settings.setText(t("settings_btn"))
         self.lbl_log_title.setText(t("gui_log_title"))
         self.btn_log_clear.setText(t("gui_log_clear"))
         self.btn_log_toggle.setText(t("gui_log_show") if self.txt_console.isHidden() else t("gui_log_hide"))
@@ -726,6 +753,8 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
 
     def _action_sync(self):
         """触发一键保存并同步（含账号一致性校验 + 身份检查 + 排除项感知安全体检）"""
+        if getattr(self, "_busy", False):
+            return
         if not self._ensure_identity_gui():
             self.log(f"> {t('identity_skipped')}")
             return
@@ -743,6 +772,10 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
                 return
 
         exclude_paths = self._get_unchecked_paths()
+        reviewed_paths = [
+            self.changed_files_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(self.changed_files_list.count())
+        ]
         risks = self.engine.check_sync_risks(exclude_paths=exclude_paths or None)
         if risks["has_risk"]:
             lines = [t("risk_warning_title"), ""] + GitEngine.format_risk_lines(risks)
@@ -755,6 +788,8 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
                     _, ign_msg = self.engine.append_to_gitignore(sf)
                     self.log(f"> {ign_msg}")
                 self.refresh_status()
+                self.log(f"> {t('sync_ignore_review')}")
+                return
             elif action != "yes":
                 self.log(f"> {t('cancelled')}")
                 return
@@ -767,11 +802,14 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             return self.engine.one_click_sync(
                 user_msg if user_msg else None,
                 exclude_paths=exclude_paths if exclude_paths else None,
+                reviewed_paths=reviewed_paths,
             )
 
         self._run_in_background(job, lambda ok: self.txt_commit.clear() if ok else None)
 
     def _action_pull(self):
+        if getattr(self, "_busy", False):
+            return
         self.log(f"\n> ─── {t('preset_pull_name')} ───")
 
         def job():
@@ -841,21 +879,48 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             for i in range(self.changed_files_list.count())
         )
         new_state = Qt.CheckState.Checked if any_unchecked else Qt.CheckState.Unchecked
+        self.changed_files_list.blockSignals(True)
         for i in range(self.changed_files_list.count()):
             self.changed_files_list.item(i).setCheckState(new_state)
+        self.changed_files_list.blockSignals(False)
+        self._update_selection_summary()
+
+    def _update_selection_summary(self, _item=None):
+        total = self.changed_files_list.count()
+        selected = total - len(self._get_unchecked_paths())
+        self.lbl_selection_summary.setText(t("gui_selection_count", selected=selected, total=total))
+        self.lbl_selection_summary.setVisible(total > 0)
+        self.btn_toggle_all_files.setText(t("gui_clear_selection") if selected == total else t("gui_select_all"))
 
     def _refresh_changed_files_strip(self, info: dict):
         """更新主界面极简改动文件勾选条（工作区干净时自动隐藏）"""
         unchecked = set(self._get_unchecked_paths())
+        selected = self.changed_files_list.currentItem()
+        selected_path = selected.data(Qt.ItemDataRole.UserRole) if selected else None
+        self.changed_files_list.blockSignals(True)
         self.changed_files_list.clear()
+        self._update_selection_summary()
+        if not info["status_ok"]:
+            self.changed_files_list.blockSignals(False)
+            self.lbl_empty_changes.setText(t("gui_status_unavailable"))
+            self.lbl_empty_changes.show()
+            self.btn_toggle_all_files.hide()
+            self.changed_files_list.hide()
+            self._show_inline_diff(None)
+            return
+        self.lbl_empty_changes.setText(t("gui_workspace_clean"))
         if info["is_clean"]:
-            self.changes_hdr_widget.hide()
+            self.changed_files_list.blockSignals(False)
+            self.lbl_empty_changes.show()
+            self.btn_toggle_all_files.hide()
+            self._show_inline_diff(None)
+            self.changes_hdr_widget.show()
             self.changed_files_list.hide()
             return
 
         entries = (
             [("!", f, "#F87171") for f in info.get("conflicts", [])]
-            + [("+", f, "#34D399") for f in info.get("staged", [])]
+            + [("S", f, "#65C6A7") for f in info.get("staged", [])]
             + [("M", f, "#FBBF24") for f in info.get("modified", [])]
             + [("?", f, "#38BDF8") for f in info.get("untracked", [])]
         )
@@ -871,16 +936,27 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             item.setForeground(QColor(color_hex))
             self.changed_files_list.addItem(item)
 
+        self.changed_files_list.blockSignals(False)
+        self._update_selection_summary()
+        self.lbl_empty_changes.hide()
+        self.btn_toggle_all_files.show()
         self.changes_hdr_widget.show()
         self.changed_files_list.show()
+        selected_row = next((i for i in range(self.changed_files_list.count())
+                             if self.changed_files_list.item(i).data(Qt.ItemDataRole.UserRole) == selected_path), 0)
+        if self.changed_files_list.count():
+            self.changed_files_list.setCurrentRow(selected_row)
+            self._show_inline_diff(self.changed_files_list.currentItem())
 
     def _toggle_console_visibility(self):
         """折叠/展开底部终端活动日志"""
         if self.txt_console.isHidden():
             self.txt_console.show()
+            self.btn_log_clear.show()
             self.btn_log_toggle.setText(t("gui_log_hide"))
         else:
             self.txt_console.hide()
+            self.btn_log_clear.hide()
             self.btn_log_toggle.setText(t("gui_log_show"))
 
     def _show_changed_file_menu(self, pos):
@@ -947,12 +1023,19 @@ class FoolGitMainWindow(QMainWindow, DialogsMixin):
             self.refresh_status()
 
     def closeEvent(self, event):
-        """窗口关闭前安全等待后台工作线程退出，防止 QThread 销毁崩溃"""
-        for attr in ("worker", "_fetch_worker"):
-            th = getattr(self, attr, None)
-            if th is not None and th.isRunning():
-                th.quit()
-                th.wait(1500)
+        """Do not destroy a running Git worker when the window closes."""
+        running = [getattr(self, attr, None) for attr in ("worker", "_fetch_worker")]
+        running = [thread for thread in running if thread is not None and thread.isRunning()]
+        if running:
+            event.ignore()
+            if not getattr(self, "_close_pending", False):
+                self._close_pending = True
+                self.log(t("gui_wait_to_close"))
+                if self.txt_console.isHidden():
+                    self._toggle_console_visibility()
+                for thread in running:
+                    thread.finished.connect(lambda: QTimer.singleShot(0, self.close))
+            return
         super().closeEvent(event)
 
     def _handle_non_git_repo(self):

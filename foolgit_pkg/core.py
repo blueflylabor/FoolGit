@@ -192,7 +192,7 @@ class GitEngine:
 
     def get_info(self) -> Dict[str, Any]:
         """获取仓库当前详细健康状况与状态指标 (使用 porcelain=v2 单次高效解析)"""
-        status_res = run_git(["status", "--porcelain=v2", "--branch"], cwd=self.repo_path)
+        status_res = run_git(["status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"], cwd=self.repo_path)
 
         branch = "HEAD"
         commit_oid = ""
@@ -205,7 +205,8 @@ class GitEngine:
         conflict_files = []
 
         if status_res.success and status_res.stdout:
-            for line in status_res.stdout.splitlines():
+            records = iter(status_res.stdout.split("\0"))
+            for line in records:
                 if line.startswith("# branch.oid "):
                     oid = line[13:].strip()
                     if oid and oid != "(initial)":
@@ -222,7 +223,7 @@ class GitEngine:
                         elif p.startswith("-"):
                             behind = int(p[1:])
                 elif line.startswith("1 "):
-                    parts = line.split(maxsplit=8)
+                    parts = line.split(" ", 8)
                     if len(parts) >= 9:
                         xy = parts[1]
                         fname = parts[8]
@@ -231,35 +232,38 @@ class GitEngine:
                         if xy[1] != ".":
                             modified_files.append(fname)
                 elif line.startswith("2 "):
-                    # 2 <XY> ... <Xscore> <path>\t<origPath>
-                    parts = line.split(maxsplit=9)
+                    # In -z mode the original path is a separate record.
+                    next(records, None)
+                    parts = line.split(" ", 9)
                     if len(parts) >= 10:
                         xy = parts[1]
-                        fname = parts[9].split("\t", 1)[0]
+                        fname = parts[9]
                         if xy[0] != ".":
                             staged_files.append(fname)
                         if xy[1] != ".":
                             modified_files.append(fname)
                 elif line.startswith("u "):
                     # u <XY> ... <path> (unmerged conflict entry)
-                    parts = line.split(maxsplit=10)
+                    parts = line.split(" ", 10)
                     if len(parts) >= 11:
                         conflict_files.append(parts[10])
                 elif line.startswith("? "):
-                    untracked_files.append(line[2:].strip())
+                    untracked_files.append(line[2:])
 
-        total_changes = len(modified_files) + len(untracked_files) + len(staged_files) + len(conflict_files)
+        total_changes = len(set(modified_files + untracked_files + staged_files + conflict_files))
         repo_name = Path(self.repo_path).name
 
         return {
             "name": repo_name,
             "path": self.repo_path,
+            "status_ok": status_res.success,
+            "status_error": status_res.stderr,
             "branch": branch,
             "commit_oid": commit_oid,
             "has_upstream": has_upstream,
             "ahead": ahead,
             "behind": behind,
-            "is_clean": total_changes == 0,
+            "is_clean": status_res.success and total_changes == 0,
             "total_changes": total_changes,
             "modified": modified_files,
             "untracked": untracked_files,
@@ -326,24 +330,32 @@ class GitEngine:
     def _run_with_auto_locker(self, stash_note: str, action_label: str, action_fn) -> Tuple[bool, List[str]]:
         """共享 Auto-Locker 流水线：锁存本地改动 -> 执行操作 -> 恢复本地改动"""
         logs = [f"🔒 {t('pull_auto_locker_step_save')}"]
+        before = run_git(["rev-parse", "--verify", "refs/stash"], cwd=self.repo_path).stdout
         ok_save, msg_save = self.stash_save(stash_note)
         logs.append(msg_save)
         if not ok_save:
             return False, logs
+        saved = run_git(["rev-parse", "--verify", "refs/stash"], cwd=self.repo_path).stdout
+        owned_stash = saved if saved and saved != before else None
 
         logs.append(f"⚡ {action_label}")
         ok_act, msg_act = action_fn()
         logs.append(msg_act)
-        if not ok_act:
-            return False, logs
-
-        logs.append(f"🔓 {t('pull_auto_locker_step_pop')}")
-        ok_pop, msg_pop = self.stash_pop()
-        logs.append(msg_pop)
-        if not ok_pop:
-            logs.append(f"⚠️ {t('pull_auto_locker_pop_conflict')}")
-            return False, logs
-        return True, logs
+        # Restore only the stash created by this operation, including on failure.
+        if owned_stash:
+            logs.append(f"🔓 {t('pull_auto_locker_step_pop')}")
+            applied = run_git(["stash", "apply", "--index", owned_stash], cwd=self.repo_path)
+            if not applied.success:
+                logs.append(f"⚠️ {t('locker_restore_failed', ref=owned_stash, error=applied.output)}")
+                return False, logs
+            current = run_git(["rev-parse", "--verify", "refs/stash"], cwd=self.repo_path).stdout
+            if current == owned_stash:
+                dropped = run_git(["stash", "drop", "stash@{0}"], cwd=self.repo_path)
+                if not dropped.success:
+                    logs.append(t("locker_stash_retained", ref=owned_stash))
+            else:
+                logs.append(t("locker_stash_retained", ref=owned_stash))
+        return ok_act, logs
 
     def auto_locker_pull(self) -> Tuple[bool, List[str]]:
         """自动储物柜拉取：锁存本地改动 -> 安全拉取 -> 恢复本地改动"""
@@ -384,7 +396,8 @@ class GitEngine:
         base_msg = f"❌ {t('pull_error', error=err_msg)}"
         return False, base_msg + (f"\n💡 {diag}" if diag else "")
 
-    def one_click_sync(self, custom_msg: Optional[str] = None, exclude_paths: Optional[List[str]] = None) -> Tuple[bool, List[str]]:
+    def one_click_sync(self, custom_msg: Optional[str] = None, exclude_paths: Optional[List[str]] = None,
+                       reviewed_paths: Optional[List[str]] = None) -> Tuple[bool, List[str]]:
         """
         一键同步核心流程 (Pull ➔ Add -A ➔ [可选排除] ➔ Commit ➔ Push)
         exclude_paths: 可选排除文件列表（git reset HEAD -- <path>，保留在工作区不提交）
@@ -392,6 +405,18 @@ class GitEngine:
         """
         logs = []
         info = self.get_info()
+        if not info["status_ok"]:
+            return False, [t("sync_status_failed", error=info["status_error"])]
+        if info["conflicts"] or info["branch"] in ("HEAD", "(detached)"):
+            return False, [t("sync_blocked_state")]
+        def has_unreviewed_changes(state):
+            if reviewed_paths is None:
+                return False
+            paths = set(state["modified"] + state["untracked"] + state["staged"])
+            return bool(paths - set(reviewed_paths))
+
+        if has_unreviewed_changes(info):
+            return False, [t("sync_review_changed")]
         branch = info["branch"]
 
         if not info["remote_url"]:
@@ -412,6 +437,10 @@ class GitEngine:
                     return False, logs
 
         info = self.get_info()
+        if not info["status_ok"] or info["conflicts"] or info["branch"] in ("HEAD", "(detached)"):
+            return False, logs + [t("sync_blocked_state")]
+        if has_unreviewed_changes(info):
+            return False, logs + [t("sync_review_changed")]
 
         # 2. 如果工作区是干净的，且没有超前提交，则无需操作
         if info["is_clean"] and info["ahead"] == 0:
@@ -427,14 +456,16 @@ class GitEngine:
                 return False, logs
 
             # Sprint C Task 2: 可选排除文件（reset HEAD -- <path>，若无 HEAD 则 rm --cached）
-            cleaned_excludes = [ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()]
+            cleaned_excludes = [ep for ep in (exclude_paths or []) if ep]
             if cleaned_excludes:
                 has_head = run_git(["rev-parse", "--verify", "HEAD"], cwd=self.repo_path).success
                 for ep in cleaned_excludes:
                     if has_head:
-                        run_git(["reset", "HEAD", "--", ep], cwd=self.repo_path)
+                        excluded = run_git(["--literal-pathspecs", "reset", "HEAD", "--", ep], cwd=self.repo_path)
                     else:
-                        run_git(["rm", "--cached", "-r", "--", ep], cwd=self.repo_path)
+                        excluded = run_git(["--literal-pathspecs", "rm", "--cached", "-r", "--", ep], cwd=self.repo_path)
+                    if not excluded.success:
+                        return False, logs + [t("sync_exclude_failed", error=excluded.output)]
                 logs.append(f"⚠️ {t('sync_excluded_files', files=', '.join(cleaned_excludes))}")
 
             # 4. Commit（智能摘要仅统计本次实际提交的文件，排除 exclude_paths）
@@ -443,11 +474,17 @@ class GitEngine:
                 if custom_msg and custom_msg.strip()
                 else self.generate_smart_commit_msg(exclude_paths=cleaned_excludes or None)
             )
-            logs.append(f"▸ {t('sync_step_commit', msg=commit_text)}")
-            commit_res = self._git(["commit", "-m", commit_text])
-            if not commit_res.success:
-                logs.append(f"⚠️ {t('sync_commit_no_new', error=commit_res.stderr or commit_res.stdout)}")
+            staged_diff = run_git(["diff", "--cached", "--quiet"], cwd=self.repo_path)
+            if staged_diff.code == 0:
+                logs.append(t("sync_no_selected_changes"))
+            elif staged_diff.code != 1:
+                return False, logs + [t("sync_status_failed", error=staged_diff.output)]
             else:
+                logs.append(f"▸ {t('sync_step_commit', msg=commit_text)}")
+                commit_res = self._git(["commit", "-m", commit_text])
+                if not commit_res.success:
+                    logs.append(f"❌ {t('sync_commit_failed', error=commit_res.stderr or commit_res.stdout)}")
+                    return False, logs
                 logs.append(f"✅ {t('sync_commit_success')}")
         else:
             logs.append(f"▸ {t('sync_already_committed')}")
@@ -685,7 +722,7 @@ class GitEngine:
     def generate_smart_commit_msg(self, exclude_paths: Optional[List[str]] = None) -> str:
         """根据当前改动文件类型、目录作用域与变更性质自动生成语义化提交说明"""
         info = self.get_info()
-        excl = {ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()}
+        excl = {ep for ep in (exclude_paths or []) if ep}
         changed = [
             p for p in dict.fromkeys(info["staged"] + info["modified"] + info["untracked"])
             if p not in excl
@@ -747,7 +784,7 @@ class GitEngine:
     def check_sync_risks(self, large_mb: int = 10, exclude_paths: Optional[List[str]] = None) -> Dict[str, Any]:
         """同步前安全巡检：检测游离 HEAD、超大文件与敏感文件（自动忽略 exclude_paths）"""
         info = self.get_info()
-        excl = {ep.strip() for ep in (exclude_paths or []) if ep and ep.strip()}
+        excl = {ep for ep in (exclude_paths or []) if ep}
         detached_head = info["branch"] in ("HEAD", "(detached)")
         changed = [
             p for p in dict.fromkeys(info["modified"] + info["untracked"] + info["staged"])
@@ -1028,7 +1065,7 @@ class GitEngine:
 
     def get_diff(self, staged: bool = False, file_path: Optional[str] = None, color: bool = False) -> str:
         """获取工作区或暂存区的代码修改差异 (diff)，支持新创建未跟踪文件预览"""
-        cmd = ["diff"]
+        cmd = ["--literal-pathspecs", "diff"] if file_path else ["diff"]
         if color:
             cmd.append("--color=always")
         if staged:
